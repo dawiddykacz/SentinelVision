@@ -5,15 +5,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
-import pk.computer.vision.backend.models.SecurityEvent;
-import pk.computer.vision.backend.repositories.EventRepository;
+import pk.computer.vision.backend.models.AnomalyEvent;
+import pk.computer.vision.backend.repositories.AnomalyEventRepository;
 import java.time.LocalDateTime;
 
 @Service
 public class KafkaConsumerService {
 
     @Autowired
-    private EventRepository eventRepository;
+    private AnomalyEventRepository eventRepository;
 
     @Autowired
     private EmailService emailService;
@@ -37,7 +37,7 @@ public class KafkaConsumerService {
             JsonNode alerts = root.path("alerts");
 
             for (JsonNode alert : alerts) {
-                SecurityEvent event = new SecurityEvent();
+                AnomalyEvent event = new AnomalyEvent();
                 event.setCameraId(cameraId);
                 event.setEventType(alert.path("type").asText());
                 event.setConfidence(alert.path("confidence").asDouble(1.0));
