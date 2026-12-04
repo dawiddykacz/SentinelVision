@@ -23,6 +23,7 @@ public class VideoController {
     @Autowired
     private KafkaTemplate<String, String> kafkaTemplate;
     private static final String UPLOAD_DIR = "uploads/videos/";
+    private static final String UPLOAD_DIR2 = "uploads2/videos/";
 
     @GetMapping("/hello")
     public ResponseEntity<String> registerSession() {
@@ -45,9 +46,14 @@ public class VideoController {
             if (!directory.exists()) {
                 directory.mkdirs();
             }
+            File directory2 = new File(UPLOAD_DIR2);
+            if (!directory2.exists()) {
+                directory2.mkdirs();
+            }
 
             String fileName = sessionId + "_" + System.currentTimeMillis() + ".mp4";
             Path filePath = Paths.get(UPLOAD_DIR + fileName);
+            Path filePath2 = Paths.get(UPLOAD_DIR2 + fileName);
 
             Files.write(filePath, file.getBytes());
             String jsonMessage = String.format("{\"session_id\":\"%s\", \"file_path\":\"%s\"}",
@@ -63,7 +69,7 @@ public class VideoController {
 
     @GetMapping("/active-cameras")
     public ResponseEntity<java.util.Map<String, String>> getActiveCameras() {
-        File dir = new File(UPLOAD_DIR);
+        File dir = new File(UPLOAD_DIR2);
         File[] files = dir.listFiles((d, name) -> name.endsWith(".mp4"));
 
         java.util.Map<String, String> activeCameras = new java.util.HashMap<>();
@@ -97,7 +103,7 @@ public class VideoController {
 
     @GetMapping("/latest")
     public ResponseEntity<String> getLatestVideo() {
-        File dir = new File(UPLOAD_DIR);
+        File dir = new File(UPLOAD_DIR2);
         File[] files = dir.listFiles((d, name) -> name.endsWith(".mp4"));
 
         if (files == null || files.length == 0) {
@@ -116,8 +122,7 @@ public class VideoController {
 
     @GetMapping(value = "/stream/{fileName}", produces = "video/mp4")
     public ResponseEntity<Resource> streamVideo(@PathVariable String fileName) {
-        File file = new File(UPLOAD_DIR + fileName);
-        System.out.println(file.getPath());
+        File file = new File(UPLOAD_DIR2 + fileName);
         if (!file.exists()) {
             return ResponseEntity.notFound().build();
         }

@@ -23,7 +23,6 @@
 </head>
 <body>
 
-<!-- Modal do podglądu klatki -->
 <div id="previewModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:1000; justify-content:center; align-items:center;">
     <div style="background:#222; padding:20px; border-radius:10px; max-width:80%; text-align:center;">
         <h3 style="margin-top:0;">Zdjęcie dowodowe (Oznaczone przez AI)</h3>
@@ -72,7 +71,11 @@
                 }
 
                 if (!cameraQueues[uuid].includes(fileName) && currentPlayback[uuid] !== fileName) {
-                    cameraQueues[uuid].push(fileName);
+                    if (cameraQueues[uuid].length > 0) {
+                        cameraQueues[uuid] = [fileName];
+                    } else {
+                        cameraQueues[uuid].push(fileName);
+                    }
 
                     const videoElement = document.getElementById('video-' + uuid);
                     if (videoElement.paused || !videoElement.src) {
@@ -107,29 +110,46 @@
             const container = document.getElementById('alerts-container');
             container.innerHTML = '';
 
-            events.forEach(ev => {
+            const newEvents = events.filter(ev => ev.status === 'NEW');
+
+            if (newEvents.length === 0) {
+                container.innerHTML = '<div style="color: #888;">Brak nowych zagrożeń.</div>';
+                return;
+            }
+
+            newEvents.forEach(ev => {
                 const date = new Date(ev.timestamp).toLocaleString('pl-PL');
                 const conf = (ev.confidence * 100).toFixed(1);
-                const cardClass = ev.status === 'ACCEPTED' ? 'accepted' : (ev.status === 'REJECTED' ? 'rejected' : '');
 
                 container.innerHTML += `
-                    <div class="alert-card ${cardClass}">
+                    <div class="alert-card">
                         <strong>${ev.eventType}</strong> (${conf}%)<br>
                         <small>Kamera: ${ev.cameraId.split('-')[0]}</small><br>
                         <small>Czas: ${date}</small><br>
                         <button class="btn btn-preview" onclick="showPreview('${ev.frameData}')">📸 Pokaż</button>
-                        ${ev.status === 'NEW' ? `
-                            <button class="btn btn-accept" onclick="updateStatus(${ev.id}, 'ACCEPTED')">Akceptuj</button>
-                            <button class="btn btn-reject" onclick="updateStatus(${ev.id}, 'REJECTED')">Odrzuć</button>
-                        ` : `<i style="font-size: 13px; margin-left: 5px;">(${ev.status})</i>`}
+                        <!-- Przekazujemy dodatkowo ID kamery do funkcji -->
+                        <button class="btn btn-accept" onclick="updateStatus(${ev.id}, 'ACCEPTED', '${ev.cameraId}')">Akceptuj</button>
+                        <button class="btn btn-reject" onclick="updateStatus(${ev.id}, 'REJECTED', '${ev.cameraId}')">Odrzuć</button>
                     </div>
                 `;
             });
         } catch (error) { console.error(error); }
     }
 
-    async function updateStatus(eventId, status) {
-        await fetch(`${url}api/events/${eventId}/status?status=${status}`, { method: 'PUT' });
+    async function updateStatus(eventId, status, cameraId) {
+        if (status === 'ACCEPTED') {
+            const response = await fetch(url + 'api/events');
+            const events = await response.json();
+
+            const relatedEvents = events.filter(ev => ev.cameraId === cameraId && ev.status === 'NEW');
+
+            await Promise.all(relatedEvents.map(ev =>
+                fetch(`${url}api/events/${ev.id}/status?status=ACCEPTED`, { method: 'PUT' })
+            ));
+        } else {
+            await fetch(`${url}api/events/${eventId}/status?status=${status}`, { method: 'PUT' });
+        }
+
         fetchAlerts();
     }
 
