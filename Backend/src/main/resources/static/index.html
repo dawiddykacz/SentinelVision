@@ -109,7 +109,7 @@
             container.innerHTML = '';
 
             events.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).forEach(ev => {
-                if(ev.status === 'REJECTED') return;
+                if(ev.status === 'REJECTED' || ev.status === 'ACCEPTED') return;
 
                 const date = new Date(ev.timestamp).toLocaleString('pl-PL');
                 const isNew = ev.status === 'NEW';
@@ -157,7 +157,6 @@
 
     async function updateStatus(eventId, status, cameraId) {
         if (status === 'ACCEPTED' && cameraId) {
-            // Zamknięcie wszystkich oczekujących alertów z wybranej kamery przy jednym kliknięciu
             const response = await fetch(url + 'api/events');
             const events = await response.json();
             const relatedEvents = events.filter(ev => ev.cameraId === cameraId && ev.status === 'NEW');
@@ -191,6 +190,7 @@
                     cameraQueues[uuid] = [];
                     camBox = document.createElement('div');
                     camBox.className = 'camera-box';
+                    camBox.id = 'cam-' + uuid;
                     camBox.innerHTML = `<div>Kamera: ${uuid.split('-')[0]}...</div><video id="video-${uuid}" autoplay muted></video>`;
                     grid.appendChild(camBox);
 
