@@ -1,0 +1,30 @@
+name: Java Backend CI
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Pobranie kodu repozytorium
+      uses: actions/checkout@v4
+
+    - name: Konfiguracja środowiska Java (JDK 17)
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+        cache: 'maven'
+
+    - name: Nadanie uprawnień do uruchomienia wrappera Mavena
+      run: chmod +x mvnw
+      working-directory: ./Backend
+
+    - name: Uruchomienie testów i budowanie
+      run: ./mvnw clean test
+      working-directory: ./Backend

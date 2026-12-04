@@ -6,16 +6,17 @@ import os
 from collections import defaultdict
 from ultralytics import YOLO
 from kafka import KafkaProducer, KafkaConsumer
+import time
 
-# Wczytujemy DWA modele
-model_obj = YOLO('yolov8s.pt')  # Standardowy YOLO do broni i śledzenia tłumu
-model_pose = YOLO('yolov8s-pose.pt')  # YOLO-Pose do analizy szkieletu (Tylko upadki)
+model_obj = YOLO('yolov8s.pt')  #  do broni i śledzenia tłumu
+model_pose = YOLO('yolov8s-pose.pt')  # YOLO-Pose do analizy szkieletu
 
 KAFKA_URL = 'kafka:9092'
 
 DANGEROUS_CLASSES = {43: "KNIFE", 34: "BASEBALL_BAT", 76: "SCISSORS"}
 track_history = defaultdict(list)
 HISTORY_LENGTH = 5
+last_kafka_alert_time = defaultdict(float)
 CROWD_THRESHOLD = 3
 
 
@@ -32,12 +33,10 @@ except Exception as e:
 
 
 def detect_fall_pose(keypoints):
-    # 1. Filtrujemy tylko prawidłowe punkty (model zwraca [0.0, 0.0] jeśli czegoś nie widzi)
     valid_pts = [pt for pt in keypoints if pt[0] > 0 and pt[1] > 0]
     if len(valid_pts) < 5:
         return False
 
-    # 2. Obliczamy wirtualną ramkę dla SAMEGO szkieletu
     xs = [pt[0] for pt in valid_pts]
     ys = [pt[1] for pt in valid_pts]
     width = max(xs) - min(xs)
@@ -46,10 +45,8 @@ def detect_fall_pose(keypoints):
     if height == 0:
         return False
 
-    # Proporcja sylwetki
     ratio = width / height
 
-    # 3. Pobieramy kordynaty głowy i bioder
     head_pts = [pt for pt in [keypoints[0], keypoints[5], keypoints[6]] if pt[1] > 0]
     hip_pts = [pt for pt in [keypoints[11], keypoints[12]] if pt[1] > 0]
 
@@ -62,17 +59,12 @@ def detect_fall_pose(keypoints):
         dy = abs(head_y - hip_y)
         dx = abs(head_x - hip_x)
 
-        # REGUŁA 1: Klasyczny upadek w bok (odległość X jest większa niż Y, czyli tułów leży poziomo)
         if dy < dx:
             return True
 
-        # REGUŁA 2: Odwrotna grawitacja (głowa jest fizycznie niżej niż miednica na ekranie)
         if head_y > (hip_y + 10):
             return True
 
-    # REGUŁA 3: Rozwiązanie na upadek w stronę kamery (Z-axis)
-    # Ciało z rozrzuconymi nogami i rękami zajmuje proporcję bliską kwadratowi.
-    # Stojący człowiek ma zazwyczaj ratio poniżej 0.4.
     if ratio > 0.75:
         return True
 
@@ -82,17 +74,14 @@ def detect_fall_pose(keypoints):
 def process_frame(frame, camera_id="CAM_01", is_video=True):
     frame_h, frame_w = frame.shape[:2]
 
-    # 1. Zwykły model -> Przedmioty i bieganie (ze śledzeniem b-boxów)
     results_obj = model_obj.track(frame, persist=True, tracker="bytetrack.yaml",
                                   verbose=False) if is_video else model_obj(frame, verbose=False)
 
-    # 2. Model Pose -> Wyłącznie upadki
     results_pose = model_pose(frame, verbose=False)
 
     alerts = []
     running_people_count = 0
 
-    # --- A. Analiza zagrożeń z przedmiotami i bieganiem ---
     for result in results_obj:
         boxes = result.boxes
         if len(boxes) == 0:
@@ -108,7 +97,7 @@ def process_frame(frame, camera_id="CAM_01", is_video=True):
             if confidence < 0.35:
                 continue
 
-            if cls_id == 0:  # Tylko obliczanie biegania
+            if cls_id == 0:
                 if track_id is not None:
                     x1, y1, x2, y2 = coords
                     cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
@@ -130,7 +119,6 @@ def process_frame(frame, camera_id="CAM_01", is_video=True):
     if running_people_count >= CROWD_THRESHOLD:
         alerts.append({"type": "CROWD_RUNNING", "running_count": running_people_count, "confidence": 1.0, "coords": []})
 
-    # --- B. Analiza upadków z YOLO-Pose ---
     for result in results_pose:
         if result.keypoints is None:
             continue
@@ -140,13 +128,12 @@ def process_frame(frame, camera_id="CAM_01", is_video=True):
         keypoints_list = result.keypoints.xy.cpu().tolist()
 
         for box, conf, kpts in zip(boxes_pose, confs_pose, keypoints_list):
-            if conf < 0.45:  # Tolerancja zaufania modelu do człowieka
+            if conf < 0.45:
                 continue
 
             if detect_fall_pose(kpts):
                 alerts.append({"type": "FALL_DETECTED", "confidence": conf, "coords": box})
 
-    # --- OZNACZANIE FILMÓW (Rysowanie ramek na klatce wideo) ---
     for alert in alerts:
         if alert.get("coords"):
             x1, y1, x2, y2 = map(int, alert["coords"])
@@ -154,12 +141,16 @@ def process_frame(frame, camera_id="CAM_01", is_video=True):
             cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 255), 3)
             cv2.putText(frame, label, (x1, max(20, y1 - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
 
-    # --- Wysłanie powiadomienia do Kafki ---
     if alerts and KAFKA_AVAILABLE:
-        _, buffer = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
-        payload = {"camera_id": camera_id, "alerts": alerts, "frame_data": base64.b64encode(buffer).decode('utf-8')}
-        producer.send('security_events', payload)
-        producer.flush()
+        current_time = time.time()
+
+        if current_time - last_kafka_alert_time[camera_id] > 5.0:
+            _, buffer = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+            payload = {"camera_id": camera_id, "alerts": alerts, "frame_data": base64.b64encode(buffer).decode('utf-8')}
+            producer.send('security_events', payload)
+            producer.flush()
+
+            last_kafka_alert_time[camera_id] = current_time
 
     return alerts, frame
 

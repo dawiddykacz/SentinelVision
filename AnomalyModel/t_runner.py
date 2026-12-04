@@ -16,7 +16,7 @@ urls = {
     "4_noz_kuchenny.jpg": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ0IARL10g3RHrX4jzJRW8C5a3G9sAmrHPJpZ0qsJY9ZUYQaRENKE84Tjdj&s=10"
 }
 
-# Pobieranie obrazów przy pierwszym uruchomieniu, jeśli folder jest pusty
+
 if not os.listdir(image_dir):
     print("Pobieranie obrazów testowych do folderu 'images'...")
     ctx = ssl.create_default_context()
@@ -34,7 +34,6 @@ if not os.listdir(image_dir):
             print(f" [X] Błąd pobierania {filename}: {e}")
     print("\n")
 
-# Uruchomienie analizy na pobranych obrazach
 for file in os.listdir(image_dir):
     if file.endswith(('.jpg', '.png', '.jpeg')):
         path = os.path.join(image_dir, file)
@@ -42,8 +41,7 @@ for file in os.listdir(image_dir):
 
         if frame is not None:
             print(f"--- Kamera analizuje klatkę: {file} ---")
-            # ZMIANA TUTAJ:
-            alerts = process_frame(frame, camera_id=f"CAM_TEST", is_video=False)
+            alerts, annotated_frame = process_frame(frame, camera_id=f"CAM_TEST", is_video=False)
 
             if alerts:
                 for a in alerts:
