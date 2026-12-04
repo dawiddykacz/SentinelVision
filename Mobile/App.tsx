@@ -2,97 +2,90 @@ import React, { useState, useRef, useEffect } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity } from 'react-native';
 import { CameraView, Camera } from 'expo-camera';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as Location from 'expo-location';
 
 export default function App() {
-  const [hasPermission, setHasPermission] = useState<boolean | null>(null);
+  const [hasPermission, setHasPermission] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
-  const cameraRef = useRef<CameraView>(null); 
+  const cameraRef = useRef(null); 
   const isRecordingRef = useRef(false);
+  const locationIntervalRef = useRef(null);
 
-  const BASE_URL = 'http://192.168.1.101:8088/api/camera';
+  // WPISZ TUTAJ IP SWOJEGO KOMPUTERA W SIECI WI-FI!
+  const BASE_URL = 'http://192.168.1.101:8088';
 
   useEffect(() => {
     (async () => {
       const cameraStatus = await Camera.requestCameraPermissionsAsync();
       const audioStatus = await Camera.requestMicrophonePermissionsAsync();
-      setHasPermission(cameraStatus.status === 'granted' && audioStatus.status === 'granted');
+      const locationStatus = await Location.requestForegroundPermissionsAsync();
+      
+      setHasPermission(
+        cameraStatus.status === 'granted' && 
+        audioStatus.status === 'granted' &&
+        locationStatus.status === 'granted'
+      );
     })();
   }, []);
 
-  const startRecordingLoop = async (sessionId: string) => {
-    if (!cameraRef.current) return;
+  const startLocationTracking = (sessionId) => {
+    locationIntervalRef.current = setInterval(async () => {
+      try {
+        let location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        await fetch(`${BASE_URL}/api/location/update`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            patrolId: sessionId,
+            latitude: location.coords.latitude,
+            longitude: location.coords.longitude
+          })
+        });
+      } catch (error) { console.warn('Błąd wysyłania GPS:', error); }
+    }, 5000); 
+  };
 
+  const stopLocationTracking = () => {
+    if (locationIntervalRef.current) clearInterval(locationIntervalRef.current);
+  };
+
+  const startRecordingLoop = async (sessionId) => {
     while (isRecordingRef.current) {
       try {
-        console.log(`[${sessionId}] Rozpoczynam nagrywanie paczki...`);
         const data = await cameraRef.current.recordAsync({ maxDuration: 5 });
-        
-        if (data && data.uri) {
-          uploadVideo(data.uri, sessionId);
-        }
-
+        if (data && data.uri) uploadVideo(data.uri, sessionId);
         await new Promise(resolve => setTimeout(resolve, 500));
-      } catch (error) {
-        console.warn('Przerwano nagrywanie paczki:', error);
-        await new Promise(resolve => setTimeout(resolve, 1000));
-      }
+      } catch (error) { await new Promise(resolve => setTimeout(resolve, 1000)); }
     }
   };
 
   const handleRecord = async () => {
     if (isRecordingRef.current) {
-      
       isRecordingRef.current = false;
       setIsRecording(false);
-      if (cameraRef.current) {
-        cameraRef.current.stopRecording();
-      }
+      stopLocationTracking();
+      if (cameraRef.current) cameraRef.current.stopRecording();
     } else {
-      
       isRecordingRef.current = true;
       setIsRecording(true);
-      
       try {
-        console.log('Pobieranie nowego UUID sesji z serwera...');
-        const response = await fetch(`${BASE_URL}/hello`);
-        
-        if (!response.ok) throw new Error('Błąd połączenia z serwerem');
-        
+        const response = await fetch(`${BASE_URL}/api/camera/hello`);
         const uuid = await response.text();
-        console.log('Otrzymano UUID sesji:', uuid);
-        
-        
+        startLocationTracking(uuid); 
         startRecordingLoop(uuid);
-        
       } catch (error) {
-        console.error('Nie udało się rozpocząć sesji:', error);
         isRecordingRef.current = false;
         setIsRecording(false);
       }
     }
   };
 
-  const uploadVideo = async (uri: string, sessionId: string) => {
+  const uploadVideo = async (uri: any, sessionId: any) => {
     try {
-      console.log(`Wysyłanie paczki dla sesji ${sessionId}...`);
-      
-      const uploadUrl = `${BASE_URL}/upload/${sessionId}`;
-
-      const response = await FileSystem.uploadAsync(uploadUrl, uri, {
-        httpMethod: 'POST',
-        uploadType: 1 as any,
-        fieldName: 'file',
-        mimeType: 'video/mp4',
+      await FileSystem.uploadAsync(`${BASE_URL}/api/camera/upload/${sessionId}`, uri, {
+        httpMethod: 'POST', uploadType: 1, fieldName: 'file', mimeType: 'video/mp4',
       });
-
-      if (response.status === 200) {
-        console.log('Paczka pomyślnie przesłana na backend.');
-      } else {
-        console.log('Błąd podczas wysyłania paczki. Kod statusu:', response.status);
-      }
-    } catch (error) {
-      console.error('Błąd sieci podczas wysyłania:', error);
-    }
+    } catch (error) { console.error('Błąd wysyłania wideo:', error); }
   };
 
   if (hasPermission === null) return <View style={styles.container}><Text>Oczekiwanie...</Text></View>;
@@ -102,10 +95,7 @@ export default function App() {
     <View style={styles.container}>
       <CameraView style={styles.camera} facing="back" mode="video" ref={cameraRef}>
         <View style={styles.buttonContainer}>
-          <TouchableOpacity 
-            style={[styles.recordButton, isRecording && styles.recordingActive]} 
-            onPress={handleRecord}
-          >
+          <TouchableOpacity style={[styles.recordButton, isRecording && styles.recordingActive]} onPress={handleRecord}>
             <Text style={styles.text}>{isRecording ? 'Zatrzymaj nadawanie' : 'Nadawaj wideo'}</Text>
           </TouchableOpacity>
         </View>
