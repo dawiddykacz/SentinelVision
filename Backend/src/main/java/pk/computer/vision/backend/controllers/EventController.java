@@ -18,13 +18,12 @@ public class EventController {
     @Autowired
     private AnomalyEventRepository repository;
 
-    // Pobieranie wszystkich zdarzeń
+
     @GetMapping
     public List<AnomalyEvent> getAllEvents() {
         return repository.findAll();
     }
 
-    // Aktualizacja statusu (Akceptuj/Odrzuć)
     @PutMapping("/{id}/status")
     public ResponseEntity<?> updateStatus(@PathVariable Long id, @RequestParam String status) {
         return repository.findById(id).map(event -> {

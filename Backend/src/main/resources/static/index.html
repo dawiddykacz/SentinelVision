@@ -30,7 +30,6 @@
         .btn-reject { background: #6c757d; }
         .btn-preview { background: #17a2b8; margin-right: 5px; }
 
-        /* Lista rankingowa */
         .ranking-list { list-style: none; padding: 0; margin: 0; }
         .ranking-item { display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid #444; }
         .ranking-item:last-child { border-bottom: none; }
@@ -39,7 +38,6 @@
 </head>
 <body>
 
-<!-- Modal do podglądu klatki -->
 <div id="previewModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:1000; justify-content:center; align-items:center;">
     <div style="background:#222; padding:20px; border-radius:10px; text-align:center;">
         <img id="previewImage" style="max-width:90vw; max-height:80vh; border: 2px solid red;" />
@@ -84,6 +82,7 @@
     async function fetchPatrolLocations() {
         try {
             const res = await fetch(url + 'api/location/latest');
+            if (!res.ok) return;
             const locations = await res.json();
             locations.forEach(loc => {
                 if (patrolMarkers[loc.patrolId]) {
@@ -94,12 +93,13 @@
                     patrolMarkers[loc.patrolId] = marker;
                 }
             });
-        } catch (error) {}
+        } catch (error) { console.warn('Brak danych o lokalizacji patroli'); }
     }
 
     async function fetchAlertsAndMap() {
         try {
             const res = await fetch(url + 'api/events');
+            if (!res.ok) return;
             const events = await res.json();
 
             const container = document.getElementById('alerts-container');
@@ -117,8 +117,8 @@
                         <small>Data: ${date}</small><br>
                         <button class="btn btn-preview" onclick="showPreview('${ev.frameData}')">📸 Pokaż</button>
                         ${isNew ? `
-                            <button class="btn btn-accept" onclick="updateStatus(${ev.id}, 'ACCEPTED')">Akceptuj</button>
-                            <button class="btn btn-reject" onclick="updateStatus(${ev.id}, 'REJECTED')">Odrzuć</button>
+                            <button class="btn btn-accept" onclick="updateStatus(${ev.id}, 'ACCEPTED', '${ev.cameraId}')">Akceptuj</button>
+                            <button class="btn btn-reject" onclick="updateStatus(${ev.id}, 'REJECTED', '${ev.cameraId}')">Odrzuć</button>
                         ` : `<b>[Zaakceptowano]</b>`}
                     </div>
                 `;
@@ -128,14 +128,16 @@
             const heatPoints = acceptedEvents.map(ev => [ev.latitude, ev.longitude, 1.0]);
 
             if (heatLayer) map.removeLayer(heatLayer);
-            heatLayer = L.heatLayer(heatPoints, { radius: 25, blur: 15, maxZoom: 17, gradient: { 0.4: 'blue', 0.6: 'lime', 1.0: 'red' } }).addTo(map);
-
-        } catch (error) {}
+            if (heatPoints.length > 0 && typeof L.heatLayer === 'function') {
+                heatLayer = L.heatLayer(heatPoints, { radius: 25, blur: 15, maxZoom: 17, gradient: { 0.4: 'blue', 0.6: 'lime', 1.0: 'red' } }).addTo(map);
+            }
+        } catch (error) { console.error(error); }
     }
 
     async function fetchHotspotsRanking() {
         try {
             const res = await fetch(url + 'api/events/hotspots');
+            if (!res.ok) return;
             const hotspots = await res.json();
             const list = document.getElementById('hotspots-list');
             list.innerHTML = hotspots.length ? '' : 'Brak potwierdzonych incydentów.';
@@ -147,11 +149,22 @@
                         <span class="ranking-count">${h.count} zdarzeń</span>
                     </li>`;
             });
-        } catch (error) {}
+        } catch (error) { console.warn('Brak danych o hotspotach'); }
     }
 
-    async function updateStatus(eventId, status) {
-        await fetch(`${url}api/events/${eventId}/status?status=${status}`, { method: 'PUT' });
+    async function updateStatus(eventId, status, cameraId) {
+        if (status === 'ACCEPTED' && cameraId) {
+            // Zamknięcie wszystkich oczekujących alertów z wybranej kamery przy jednym kliknięciu
+            const response = await fetch(url + 'api/events');
+            const events = await response.json();
+            const relatedEvents = events.filter(ev => ev.cameraId === cameraId && ev.status === 'NEW');
+
+            await Promise.all(relatedEvents.map(ev =>
+                fetch(`${url}api/events/${ev.id}/status?status=ACCEPTED`, { method: 'PUT' })
+            ));
+        } else {
+            await fetch(`${url}api/events/${eventId}/status?status=${status}`, { method: 'PUT' });
+        }
         fetchAlertsAndMap();
         fetchHotspotsRanking();
     }
@@ -164,26 +177,35 @@
     async function fetchActiveCameras() {
         try {
             const res = await fetch(url + 'api/camera/active-cameras');
+            if (!res.ok) return;
             const activeCameras = await res.json();
             const grid = document.getElementById('cameras-grid');
 
             for (const [uuid, fileName] of Object.entries(activeCameras)) {
-                if (!cameraQueues[uuid]) {
+                let camBox = document.getElementById('cam-' + uuid);
+
+                if (!camBox) {
                     cameraQueues[uuid] = [];
-                    let camBox = document.createElement('div');
+                    camBox = document.createElement('div');
                     camBox.className = 'camera-box';
                     camBox.innerHTML = `<div>Kamera: ${uuid.split('-')[0]}...</div><video id="video-${uuid}" autoplay muted></video>`;
                     grid.appendChild(camBox);
+
                     document.getElementById('video-' + uuid).onended = () => playNextInQueue(uuid);
                 }
 
                 if (!cameraQueues[uuid].includes(fileName) && currentPlayback[uuid] !== fileName) {
-                    cameraQueues[uuid].push(fileName);
+                    if (cameraQueues[uuid].length > 0) {
+                        cameraQueues[uuid] = [fileName];
+                    } else {
+                        cameraQueues[uuid].push(fileName);
+                    }
+
                     const videoElement = document.getElementById('video-' + uuid);
                     if (videoElement.paused || !videoElement.src) playNextInQueue(uuid);
                 }
             }
-        } catch (error) {}
+        } catch (error) { console.error(error); }
     }
 
     function playNextInQueue(uuid) {
@@ -203,6 +225,7 @@
     setInterval(fetchAlertsAndMap, 5000);
     setInterval(fetchHotspotsRanking, 10000);
 
+    fetchActiveCameras();
     fetchPatrolLocations();
     fetchAlertsAndMap();
     fetchHotspotsRanking();
