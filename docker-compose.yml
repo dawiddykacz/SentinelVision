@@ -4,6 +4,7 @@ services:
   postgres:
     image: postgres:15-alpine
     container_name: vision_postgres
+    restart: always
     ports:
       - "5432:5432"
     environment:
@@ -16,6 +17,7 @@ services:
   zookeeper:
     image: confluentinc/cp-zookeeper:7.4.0
     container_name: vision_zookeeper
+    restart: always
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
@@ -23,6 +25,7 @@ services:
   kafka:
     image: confluentinc/cp-kafka:7.4.0
     container_name: vision_kafka
+    restart: always
     depends_on:
       - zookeeper
     ports:
@@ -38,6 +41,7 @@ services:
     build: 
       context: ./Backend
     container_name: vision_backend
+    restart: always
     ports:
       - "8088:8088" 
     depends_on:
@@ -45,11 +49,13 @@ services:
       - kafka
     volumes:
       - ./uploads:/app/uploads
+      - ./uploads2:/app/uploads2
 
   analyzer:
     build:
       context: ./AnomalyModel
     container_name: vision_analyzer
+    restart: always
     depends_on:
       - kafka
     volumes:
