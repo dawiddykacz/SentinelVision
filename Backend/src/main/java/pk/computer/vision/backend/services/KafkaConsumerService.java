@@ -5,23 +5,30 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
-import pk.computer.vision.backend.models.SecurityEvent;
-import pk.computer.vision.backend.repositories.EventRepository;
+import pk.computer.vision.backend.models.AnomalyEvent;
+import pk.computer.vision.backend.repositories.AnomalyEventRepository;
+
 import java.time.LocalDateTime;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class KafkaConsumerService {
 
     @Autowired
-    private EventRepository eventRepository;
+    private AnomalyEventRepository eventRepository;
 
     @Autowired
     private EmailService emailService;
+
+    @Autowired
+    private LocationService locationService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Autowired
     private CooldownService cooldownService;
+
+    private final ConcurrentHashMap<String, LocalDateTime> throttleMap = new ConcurrentHashMap<>();
 
     @KafkaListener(topics = "security_events", groupId = "vision-backend-group")
     public void consumeSecurityEvents(String message) {
@@ -37,13 +44,28 @@ public class KafkaConsumerService {
             JsonNode alerts = root.path("alerts");
 
             for (JsonNode alert : alerts) {
-                SecurityEvent event = new SecurityEvent();
+                String eventType = alert.path("type").asText();
+                String throttleKey = cameraId + "-" + eventType;
+
+                LocalDateTime lastTime = throttleMap.get(throttleKey);
+                if (lastTime != null && LocalDateTime.now().isBefore(lastTime.plusSeconds(30))) {
+                    continue;
+                }
+                throttleMap.put(throttleKey, LocalDateTime.now());
+
+                AnomalyEvent event = new AnomalyEvent();
                 event.setCameraId(cameraId);
-                event.setEventType(alert.path("type").asText());
+                event.setEventType(eventType);
                 event.setConfidence(alert.path("confidence").asDouble(1.0));
                 event.setTimestamp(LocalDateTime.now());
                 event.setStatus("NEW");
                 event.setFrameData(frameData);
+
+                var currentLocation = locationService.getLocation(cameraId);
+                if (currentLocation != null) {
+                    event.setLatitude(currentLocation.getLatitude());
+                    event.setLongitude(currentLocation.getLongitude());
+                }
 
                 eventRepository.save(event);
                 emailService.sendAlertEmail(event.getEventType(), cameraId, event.getConfidence());

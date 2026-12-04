@@ -4,64 +4,194 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Panel Monitoringu SentinelVision</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
     <style>
         body { font-family: Arial, sans-serif; background-color: #121212; color: white; margin: 0; display: flex; }
         .sidebar { width: 380px; background: #1e1e1e; padding: 20px; height: 100vh; overflow-y: auto; border-right: 1px solid #333; }
-        .main-content { flex: 1; padding: 20px; }
-        #cameras-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; margin-top: 20px; }
+        .main-content { flex: 1; padding: 20px; height: 100vh; overflow-y: auto; }
+
+        .dashboard-top { display: flex; gap: 20px; margin-bottom: 20px; }
+        .stats-box { background: #2a2a2a; padding: 15px; border-radius: 10px; flex: 1; }
+        #map-container { flex: 2; height: 350px; border-radius: 10px; border: 2px solid #444; z-index: 1;}
+
+        #cameras-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
         .camera-box { background: #2a2a2a; padding: 10px; border-radius: 10px; }
         video { width: 100%; border-radius: 5px; background: #000; }
-        .alert-card { background: #333; padding: 10px; margin-bottom: 10px; border-radius: 5px; border-left: 5px solid red; }
-        .alert-card.accepted { border-left-color: green; }
-        .alert-card.rejected { border-left-color: gray; opacity: 0.6; }
+
+        .alert-card { background: #333; padding: 10px; margin-bottom: 10px; border-radius: 5px; border-left: 5px solid #007bff; }
+        .alert-card.new { border-left-color: red; }
+        .alert-card.accepted { border-left-color: #28a745; opacity: 0.8; }
+        .alert-card.rejected { border-left-color: #6c757d; display: none; }
+
         .btn { padding: 5px 10px; margin-top: 10px; cursor: pointer; border: none; border-radius: 3px; color: white; }
         .btn-accept { background: #28a745; }
         .btn-reject { background: #6c757d; }
         .btn-preview { background: #17a2b8; margin-right: 5px; }
-        .stats-box { background: #2a2a2a; padding: 15px; border-radius: 10px; margin-bottom: 20px; }
+
+        .ranking-list { list-style: none; padding: 0; margin: 0; }
+        .ranking-item { display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid #444; }
+        .ranking-item:last-child { border-bottom: none; }
+        .ranking-count { font-weight: bold; color: #ff4d4d; }
     </style>
 </head>
 <body>
 
 <div id="previewModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:1000; justify-content:center; align-items:center;">
-    <div style="background:#222; padding:20px; border-radius:10px; max-width:80%; text-align:center;">
-        <h3 style="margin-top:0;">Zdjęcie dowodowe (Oznaczone przez AI)</h3>
-        <img id="previewImage" style="width:100%; max-height:70vh; object-fit:contain; border: 2px solid red;" />
+    <div style="background:#222; padding:20px; border-radius:10px; text-align:center;">
+        <img id="previewImage" style="max-width:90vw; max-height:80vh; border: 2px solid red;" />
         <br>
-        <button onclick="document.getElementById('previewModal').style.display='none'" class="btn btn-reject" style="margin-top:15px; font-size: 16px;">Zamknij podgląd</button>
+        <button onclick="document.getElementById('previewModal').style.display='none'" class="btn btn-reject">Zamknij</button>
     </div>
 </div>
 
 <div class="sidebar">
-    <h2>Rejestr Zdarzeń (Alerty)</h2>
+    <h2>Rejestr Zdarzeń</h2>
     <div id="alerts-container">Ładowanie alertów...</div>
 </div>
 
 <div class="main-content">
-    <h2>Monitoring na żywo</h2>
-    <div class="stats-box">
-        <h3>Gorące Strefy:</h3>
-        <ul id="hotspots-list">Ładowanie statystyk...</ul>
+    <div class="dashboard-top">
+        <div class="stats-box">
+            <h3>Ranking Zagrożeń</h3>
+            <p style="font-size: 12px; color: #aaa;">Generowany na podstawie zaakceptowanych alertów</p>
+            <ul id="hotspots-list" class="ranking-list">Brak danych.</ul>
+        </div>
+        <div id="map-container"></div>
     </div>
+
+    <h2>Monitoring na żywo</h2>
     <div id="cameras-grid"></div>
 </div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
 
 <script>
     const url = 'http://localhost:8088/';
     let currentPlayback = {};
     let cameraQueues = {};
 
+    const map = L.map('map-container').setView([50.0647, 19.9450], 13);
+    L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png', {
+        maxZoom: 20,
+        attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    let heatLayer = null;
+    let eventMarkersLayer = L.layerGroup().addTo(map);
+
+    async function fetchAlertsAndMap() {
+        try {
+            const res = await fetch(url + 'api/events');
+            if (!res.ok) return;
+            const events = await res.json();
+
+            const container = document.getElementById('alerts-container');
+            container.innerHTML = '';
+
+            events.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).forEach(ev => {
+                if(ev.status === 'REJECTED' || ev.status === 'ACCEPTED') return;
+
+                const date = new Date(ev.timestamp).toLocaleString('pl-PL');
+
+                container.innerHTML += `
+                    <div class="alert-card ${ev.status.toLowerCase()}">
+                        <strong>${ev.eventType}</strong> (${(ev.confidence * 100).toFixed(1)}%)<br>
+                        <small>Data: ${date}</small><br>
+                        <button class="btn btn-preview" onclick="showPreview('${ev.frameData}')">📸 Pokaż</button>
+                        <button class="btn btn-accept" onclick="updateStatus(${ev.id}, 'ACCEPTED', '${ev.cameraId}')">Akceptuj</button>
+                        <button class="btn btn-reject" onclick="updateStatus(${ev.id}, 'REJECTED', '${ev.cameraId}')">Odrzuć</button>
+                    </div>
+                `;
+            });
+
+            const acceptedEvents = events.filter(ev => ev.status === 'ACCEPTED' && ev.latitude && ev.longitude);
+            const heatPoints = acceptedEvents.map(ev => [ev.latitude, ev.longitude, 1.0]);
+
+            if (heatLayer) map.removeLayer(heatLayer);
+            if (heatPoints.length > 0 && typeof L.heatLayer === 'function') {
+                heatLayer = L.heatLayer(heatPoints, { radius: 25, blur: 15, maxZoom: 17, gradient: { 0.4: 'blue', 0.6: 'lime', 1.0: 'red' } }).addTo(map);
+            }
+
+            eventMarkersLayer.clearLayers();
+            const locationCounts = {};
+
+            acceptedEvents.forEach(ev => {
+                const key = `${ev.latitude}_${ev.longitude}`;
+                if (!locationCounts[key]) {
+                    locationCounts[key] = { count: 0, lat: ev.latitude, lng: ev.longitude, cam: ev.cameraId };
+                }
+                locationCounts[key].count++;
+            });
+
+            Object.values(locationCounts).forEach(loc => {
+                const marker = L.circleMarker([loc.lat, loc.lng], {
+                    color: 'red',
+                    radius: 14,
+                    fillColor: '#ff0000',
+                    fillOpacity: 0.6
+                });
+                marker.bindPopup(`<b>Kamera: ${loc.cam.split('-')[0]}...</b><br>Ilość zdarzeń: <b>${loc.count}</b>`);
+                eventMarkersLayer.addLayer(marker);
+            });
+
+        } catch (error) { console.error(error); }
+    }
+
+    async function fetchHotspotsRanking() {
+        try {
+            const res = await fetch(url + 'api/events/hotspots');
+            if (!res.ok) return;
+            const hotspots = await res.json();
+            const list = document.getElementById('hotspots-list');
+            list.innerHTML = hotspots.length ? '' : 'Brak potwierdzonych incydentów.';
+
+            hotspots.forEach((h, index) => {
+                list.innerHTML += `
+                    <li class="ranking-item">
+                        <span>${index + 1}. Kamera ${h.cameraId.split('-')[0]}</span>
+                        <span class="ranking-count">${h.count} zdarzeń</span>
+                    </li>`;
+            });
+        } catch (error) { console.warn('Brak danych o hotspotach'); }
+    }
+
+    async function updateStatus(eventId, status, cameraId) {
+        if (status === 'ACCEPTED' && cameraId) {
+            const response = await fetch(url + 'api/events');
+            const events = await response.json();
+            const relatedEvents = events.filter(ev => ev.cameraId === cameraId && ev.status === 'NEW');
+
+            await Promise.all(relatedEvents.map(ev =>
+                fetch(`${url}api/events/${ev.id}/status?status=ACCEPTED`, { method: 'PUT' })
+            ));
+        } else {
+            await fetch(`${url}api/events/${eventId}/status?status=${status}`, { method: 'PUT' });
+        }
+        fetchAlertsAndMap();
+        fetchHotspotsRanking();
+    }
+
+    function showPreview(base64Data) {
+        document.getElementById('previewImage').src = "data:image/jpeg;base64," + base64Data;
+        document.getElementById('previewModal').style.display = 'flex';
+    }
+
     async function fetchActiveCameras() {
         try {
-            const response = await fetch(url + 'api/camera/active-cameras');
-            if (!response.ok) return;
-            const activeCameras = await response.json();
+            const res = await fetch(url + 'api/camera/active-cameras');
+            if (!res.ok) return;
+            const activeCameras = await res.json();
             const grid = document.getElementById('cameras-grid');
 
             for (const [uuid, fileName] of Object.entries(activeCameras)) {
-                if (!cameraQueues[uuid]) {
+                let camBox = document.getElementById('cam-' + uuid);
+
+                if (!camBox) {
                     cameraQueues[uuid] = [];
-                    let camBox = document.createElement('div');
+                    camBox = document.createElement('div');
                     camBox.className = 'camera-box';
                     camBox.id = 'cam-' + uuid;
                     camBox.innerHTML = `<div>Kamera: ${uuid.split('-')[0]}...</div><video id="video-${uuid}" autoplay muted></video>`;
@@ -78,9 +208,7 @@
                     }
 
                     const videoElement = document.getElementById('video-' + uuid);
-                    if (videoElement.paused || !videoElement.src) {
-                        playNextInQueue(uuid);
-                    }
+                    if (videoElement.paused || !videoElement.src) playNextInQueue(uuid);
                 }
             }
         } catch (error) { console.error(error); }
@@ -92,86 +220,19 @@
             currentPlayback[uuid] = nextFile;
             const videoElement = document.getElementById('video-' + uuid);
             videoElement.src = url + 'api/camera/stream/' + nextFile;
-            videoElement.play().catch(() => {});
+            videoElement.play().catch(()=>{});
         } else {
             currentPlayback[uuid] = null;
         }
     }
 
-    function showPreview(base64Data) {
-        document.getElementById('previewImage').src = "data:image/jpeg;base64," + base64Data;
-        document.getElementById('previewModal').style.display = 'flex';
-    }
-
-    async function fetchAlerts() {
-        try {
-            const response = await fetch(url + 'api/events');
-            const events = await response.json();
-            const container = document.getElementById('alerts-container');
-            container.innerHTML = '';
-
-            const newEvents = events.filter(ev => ev.status === 'NEW');
-
-            if (newEvents.length === 0) {
-                container.innerHTML = '<div style="color: #888;">Brak nowych zagrożeń.</div>';
-                return;
-            }
-
-            newEvents.forEach(ev => {
-                const date = new Date(ev.timestamp).toLocaleString('pl-PL');
-                const conf = (ev.confidence * 100).toFixed(1);
-
-                container.innerHTML += `
-                    <div class="alert-card">
-                        <strong>${ev.eventType}</strong> (${conf}%)<br>
-                        <small>Kamera: ${ev.cameraId.split('-')[0]}</small><br>
-                        <small>Czas: ${date}</small><br>
-                        <button class="btn btn-preview" onclick="showPreview('${ev.frameData}')">📸 Pokaż</button>
-                        <!-- Przekazujemy dodatkowo ID kamery do funkcji -->
-                        <button class="btn btn-accept" onclick="updateStatus(${ev.id}, 'ACCEPTED', '${ev.cameraId}')">Akceptuj</button>
-                        <button class="btn btn-reject" onclick="updateStatus(${ev.id}, 'REJECTED', '${ev.cameraId}')">Odrzuć</button>
-                    </div>
-                `;
-            });
-        } catch (error) { console.error(error); }
-    }
-
-    async function updateStatus(eventId, status, cameraId) {
-        if (status === 'ACCEPTED') {
-            const response = await fetch(url + 'api/events');
-            const events = await response.json();
-
-            const relatedEvents = events.filter(ev => ev.cameraId === cameraId && ev.status === 'NEW');
-
-            await Promise.all(relatedEvents.map(ev =>
-                fetch(`${url}api/events/${ev.id}/status?status=ACCEPTED`, { method: 'PUT' })
-            ));
-        } else {
-            await fetch(`${url}api/events/${eventId}/status?status=${status}`, { method: 'PUT' });
-        }
-
-        fetchAlerts();
-    }
-
-    async function fetchHotspots() {
-        try {
-            const response = await fetch(url + 'api/events/hotspots');
-            const hotspots = await response.json();
-            const list = document.getElementById('hotspots-list');
-            list.innerHTML = hotspots.length ? '' : 'Brak danych.';
-            hotspots.forEach(h => {
-                list.innerHTML += `<li>Kamera ${h.cameraId.split('-')[0]}... : <b>${h.count}</b> zdarzeń</li>`;
-            });
-        } catch (error) { console.error(error); }
-    }
-
     setInterval(fetchActiveCameras, 3000);
-    setInterval(fetchAlerts, 5000);
-    setInterval(fetchHotspots, 10000);
+    setInterval(fetchAlertsAndMap, 5000);
+    setInterval(fetchHotspotsRanking, 10000);
 
     fetchActiveCameras();
-    fetchAlerts();
-    fetchHotspots();
+    fetchAlertsAndMap();
+    fetchHotspotsRanking();
 </script>
 </body>
 </html>
