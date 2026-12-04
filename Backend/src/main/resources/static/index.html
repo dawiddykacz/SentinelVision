@@ -81,6 +81,7 @@
 
     let patrolMarkers = {};
     let heatLayer = null;
+    let eventMarkersLayer = L.layerGroup().addTo(map);
 
     async function fetchPatrolLocations() {
         try {
@@ -112,17 +113,14 @@
                 if(ev.status === 'REJECTED' || ev.status === 'ACCEPTED') return;
 
                 const date = new Date(ev.timestamp).toLocaleString('pl-PL');
-                const isNew = ev.status === 'NEW';
 
                 container.innerHTML += `
                     <div class="alert-card ${ev.status.toLowerCase()}">
                         <strong>${ev.eventType}</strong> (${(ev.confidence * 100).toFixed(1)}%)<br>
                         <small>Data: ${date}</small><br>
                         <button class="btn btn-preview" onclick="showPreview('${ev.frameData}')">📸 Pokaż</button>
-                        ${isNew ? `
-                            <button class="btn btn-accept" onclick="updateStatus(${ev.id}, 'ACCEPTED', '${ev.cameraId}')">Akceptuj</button>
-                            <button class="btn btn-reject" onclick="updateStatus(${ev.id}, 'REJECTED', '${ev.cameraId}')">Odrzuć</button>
-                        ` : `<b>[Zaakceptowano]</b>`}
+                        <button class="btn btn-accept" onclick="updateStatus(${ev.id}, 'ACCEPTED', '${ev.cameraId}')">Akceptuj</button>
+                        <button class="btn btn-reject" onclick="updateStatus(${ev.id}, 'REJECTED', '${ev.cameraId}')">Odrzuć</button>
                     </div>
                 `;
             });
@@ -134,6 +132,29 @@
             if (heatPoints.length > 0 && typeof L.heatLayer === 'function') {
                 heatLayer = L.heatLayer(heatPoints, { radius: 25, blur: 15, maxZoom: 17, gradient: { 0.4: 'blue', 0.6: 'lime', 1.0: 'red' } }).addTo(map);
             }
+
+            eventMarkersLayer.clearLayers();
+            const locationCounts = {};
+
+            acceptedEvents.forEach(ev => {
+                const key = `${ev.latitude}_${ev.longitude}`;
+                if (!locationCounts[key]) {
+                    locationCounts[key] = { count: 0, lat: ev.latitude, lng: ev.longitude, cam: ev.cameraId };
+                }
+                locationCounts[key].count++;
+            });
+
+            Object.values(locationCounts).forEach(loc => {
+                const marker = L.circleMarker([loc.lat, loc.lng], {
+                    color: 'red',
+                    radius: 8,
+                    fillColor: '#ff0000',
+                    fillOpacity: 0.8
+                });
+                marker.bindPopup(`<b>Kamera: ${loc.cam.split('-')[0]}...</b><br>Ilość zdarzeń: <b>${loc.count}</b>`);
+                eventMarkersLayer.addLayer(marker);
+            });
+
         } catch (error) { console.error(error); }
     }
 
