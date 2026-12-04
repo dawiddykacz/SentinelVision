@@ -1,7 +1,9 @@
 package pk.computer.vision.backend.controllers;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import pk.computer.vision.backend.services.LocationService;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -11,23 +13,19 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequestMapping("/api/location")
 @CrossOrigin(origins = "*")
 public class LocationController {
-
-    private final ConcurrentHashMap<String, PatrolLocation> latestLocations = new ConcurrentHashMap<>();
+    @Autowired
+    private LocationService locationService;
 
     @PostMapping("/update")
     public ResponseEntity<String> updateLocation(@RequestBody PatrolLocation location) {
         location.setTimestamp(LocalDateTime.now());
-        latestLocations.put(location.getPatrolId(), location);
+        locationService.addLocation(location.getPatrolId(), location);
         return ResponseEntity.ok("Zaktualizowano lokalizację");
     }
 
     @GetMapping("/latest")
     public ResponseEntity<Collection<PatrolLocation>> getLatestLocations() {
-        return ResponseEntity.ok(latestLocations.values());
-    }
-
-    public PatrolLocation getLocationForPatrol(String patrolId) {
-        return latestLocations.get(patrolId);
+        return ResponseEntity.ok(locationService.getValues());
     }
 
     public static class PatrolLocation {

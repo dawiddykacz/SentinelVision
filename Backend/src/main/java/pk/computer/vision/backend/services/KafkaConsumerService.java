@@ -20,6 +20,9 @@ public class KafkaConsumerService {
     @Autowired
     private EmailService emailService;
 
+    @Autowired
+    private LocationService locationService;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Autowired
@@ -57,6 +60,12 @@ public class KafkaConsumerService {
                 event.setTimestamp(LocalDateTime.now());
                 event.setStatus("NEW");
                 event.setFrameData(frameData);
+
+                var currentLocation = locationService.getLocation(cameraId);
+                if (currentLocation != null) {
+                    event.setLatitude(currentLocation.getLatitude());
+                    event.setLongitude(currentLocation.getLongitude());
+                }
 
                 eventRepository.save(event);
                 emailService.sendAlertEmail(event.getEventType(), cameraId, event.getConfidence());
