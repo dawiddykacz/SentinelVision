@@ -79,26 +79,8 @@
         attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
 
-    let patrolMarkers = {};
     let heatLayer = null;
     let eventMarkersLayer = L.layerGroup().addTo(map);
-
-    async function fetchPatrolLocations() {
-        try {
-            const res = await fetch(url + 'api/location/latest');
-            if (!res.ok) return;
-            const locations = await res.json();
-            locations.forEach(loc => {
-                if (patrolMarkers[loc.patrolId]) {
-                    patrolMarkers[loc.patrolId].setLatLng([loc.latitude, loc.longitude]);
-                } else {
-                    const marker = L.circleMarker([loc.latitude, loc.longitude], { color: 'yellow', radius: 8 }).addTo(map);
-                    marker.bindPopup(`<b>Kamera:</b> ${loc.patrolId.split('-')[0]}...`);
-                    patrolMarkers[loc.patrolId] = marker;
-                }
-            });
-        } catch (error) { console.warn('Brak danych o lokalizacji patroli'); }
-    }
 
     async function fetchAlertsAndMap() {
         try {
@@ -147,9 +129,9 @@
             Object.values(locationCounts).forEach(loc => {
                 const marker = L.circleMarker([loc.lat, loc.lng], {
                     color: 'red',
-                    radius: 8,
+                    radius: 14,
                     fillColor: '#ff0000',
-                    fillOpacity: 0.8
+                    fillOpacity: 0.6
                 });
                 marker.bindPopup(`<b>Kamera: ${loc.cam.split('-')[0]}...</b><br>Ilość zdarzeń: <b>${loc.count}</b>`);
                 eventMarkersLayer.addLayer(marker);
@@ -245,12 +227,10 @@
     }
 
     setInterval(fetchActiveCameras, 3000);
-    setInterval(fetchPatrolLocations, 5000);
     setInterval(fetchAlertsAndMap, 5000);
     setInterval(fetchHotspotsRanking, 10000);
 
     fetchActiveCameras();
-    fetchPatrolLocations();
     fetchAlertsAndMap();
     fetchHotspotsRanking();
 </script>
