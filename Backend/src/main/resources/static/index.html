@@ -74,7 +74,10 @@
     let cameraQueues = {};
 
     const map = L.map('map-container').setView([50.0647, 19.9450], 13);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 19 }).addTo(map);
+    L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png', {
+        maxZoom: 20,
+        attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
 
     let patrolMarkers = {};
     let heatLayer = null;
