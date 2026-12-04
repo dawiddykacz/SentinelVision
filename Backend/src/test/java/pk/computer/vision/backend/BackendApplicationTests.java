@@ -2,12 +2,22 @@ package pk.computer.vision.backend;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+		"spring.kafka.listener.auto-startup=false"
+})
 class BackendApplicationTests {
+
+	@MockitoBean
+	private KafkaTemplate<String, String> kafkaTemplate;
+
+	@MockitoBean
+	private JavaMailSender javaMailSender;
 
 	@Test
 	void contextLoads() {
 	}
-
 }

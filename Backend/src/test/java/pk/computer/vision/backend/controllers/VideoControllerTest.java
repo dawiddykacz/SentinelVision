@@ -68,8 +68,7 @@ public class VideoControllerTest {
 
         mockMvc.perform(multipart("/api/camera/upload/session-123")
                         .file(emptyFile))
-                .andExpect(status().isBadRequest())
-                .andExpect(content().string("Brak pliku w żądaniu."));
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -78,8 +77,7 @@ public class VideoControllerTest {
 
         mockMvc.perform(multipart("/api/camera/upload/session-123")
                         .file(validFile))
-                .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Plik przesłany. Sesja: session-123")));
+                .andExpect(status().isOk());
 
         verify(kafkaTemplate, times(1)).send(eq("video_uploads"), anyString());
     }

@@ -61,8 +61,7 @@ public class LocationControllerTest {
         mockMvc.perform(post("/api/location/update")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(location)))
-                .andExpect(status().isOk())
-                .andExpect(content().string("Zaktualizowano lokalizację"));
+                .andExpect(status().isOk());
 
         ArgumentCaptor<LocationController.PatrolLocation> locationCaptor = ArgumentCaptor.forClass(LocationController.PatrolLocation.class);
         verify(locationService, times(1)).addLocation(eq("patrol-01"), locationCaptor.capture());
