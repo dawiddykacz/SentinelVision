@@ -56,6 +56,7 @@ public class VideoController {
             Path filePath2 = Paths.get(UPLOAD_DIR2 + fileName);
 
             Files.write(filePath, file.getBytes());
+            Files.write(filePath2, file.getBytes());
             String jsonMessage = String.format("{\"session_id\":\"%s\", \"file_path\":\"%s\"}",
                     sessionId, filePath.toAbsolutePath().toString().replace("\\", "/"));
             kafkaTemplate.send("video_uploads", jsonMessage);

@@ -45,6 +45,7 @@ services:
       - kafka
     volumes:
       - ./uploads:/app/uploads
+      - ./uploads2:/app/uploads2
 
   analyzer:
     build:
