@@ -15,12 +15,16 @@ public class SecurityEvent {
     private Double confidence;
     private LocalDateTime timestamp;
     private String status; // NEW, ACCEPTED, REJECTED
+    @Column(columnDefinition = "TEXT")
+    private String frameData;
 
     public SecurityEvent() {}
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public String getCameraId() { return cameraId; }
+    public String getFrameData() { return frameData; }
+    public void setFrameData(String frameData) { this.frameData = frameData; }
     public void setCameraId(String cameraId) { this.cameraId = cameraId; }
     public String getEventType() { return eventType; }
     public void setEventType(String eventType) { this.eventType = eventType; }

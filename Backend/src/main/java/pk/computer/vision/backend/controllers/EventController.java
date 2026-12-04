@@ -5,6 +5,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import pk.computer.vision.backend.models.SecurityEvent;
 import pk.computer.vision.backend.repositories.EventRepository;
+import pk.computer.vision.backend.services.CooldownService;
 
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,9 @@ public class EventController {
     @Autowired
     private EventRepository eventRepository;
 
+    @Autowired
+    private CooldownService cooldownService;
+
     @GetMapping
     public List<SecurityEvent> getAllEvents() {
         return eventRepository.findAllByOrderByTimestampDesc();
@@ -28,6 +32,11 @@ public class EventController {
     public ResponseEntity<SecurityEvent> updateStatus(@PathVariable Long id, @RequestParam String status) {
         return eventRepository.findById(id).map(event -> {
             event.setStatus(status.toUpperCase());
+
+            if ("ACCEPTED".equalsIgnoreCase(status)) {
+                cooldownService.applyCooldown(event.getCameraId(), 5);
+            }
+
             return ResponseEntity.ok(eventRepository.save(event));
         }).orElse(ResponseEntity.notFound().build());
     }
