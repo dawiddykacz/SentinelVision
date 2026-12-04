@@ -37,7 +37,7 @@ public class KafkaConsumerService {
 
                 eventRepository.save(event);
 
-                emailService.sendAlertEmail("admin@example.com", event.getEventType(), cameraId, event.getConfidence());
+                emailService.sendAlertEmail(event.getEventType(), cameraId, event.getConfidence());
             }
         } catch (Exception e) {
             System.err.println("Błąd podczas przetwarzania komunikatu z Kafki: " + e.getMessage());

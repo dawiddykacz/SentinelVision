@@ -1,6 +1,7 @@
 package pk.computer.vision.backend.services;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
@@ -10,11 +11,17 @@ public class EmailService {
     @Autowired
     private JavaMailSender mailSender;
 
-    public void sendAlertEmail(String to, String eventType, String cameraId, Double confidence) {
+    @Value("${app.mail.from}")
+    private String fromEmail;
+
+    @Value("${app.mail.to}")
+    private String toEmail;
+
+    public void sendAlertEmail(String eventType, String cameraId, Double confidence) {
         try {
             SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom("twoj.email@gmail.com");
-            message.setTo(to);
+            message.setFrom(fromEmail);
+            message.setTo(toEmail);
             message.setSubject("🚨 ALARM MONITORINGU: " + eventType);
             message.setText(String.format("Wykryto zagrożenie w systemie SentinelVision.\n\nTyp: %s\nKamera: %s\nPewność modelu: %.2f%%\n\nZaloguj się do panelu, aby zweryfikować zdarzenie.",
                     eventType, cameraId, confidence * 100));
