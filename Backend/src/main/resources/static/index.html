@@ -48,7 +48,6 @@
         .chart-full-width { grid-column: 1 / -1; }
         .chart-container { background: #2a2a2a; padding: 15px; border-radius: 10px; }
 
-        /* KLUCZOWE ZABEZPIECZENIE PRZED PUCHNIĘCIEM WYKRESÓW */
         .chart-wrapper { position: relative; height: 220px; width: 100%; }
         .chart-wrapper-small { position: relative; height: 160px; width: 100%; }
 
@@ -63,14 +62,8 @@
         .data-table th, .data-table td { padding: 10px; border-bottom: 1px solid #444; }
         .data-table th { color: #aaa; text-transform: uppercase; font-size: 12px; }
 
-        /* SPECJALNE STYLE DLA PDF (IDEALNE DOPASOWANIE DO A4) */
-        .pdf-mode {
-            background-color: #ffffff !important;
-            color: #000000 !important;
-            width: 800px !important; /* Sztywna szerokość równa A4 */
-            max-width: 800px !important;
-            margin: 0 auto;
-        }
+        /* SPECJALNE STYLE DLA PDF (Zabezpieczenie przy łamaniu stron) */
+        .pdf-mode { background-color: #ffffff !important; color: #000000 !important; width: 800px !important; max-width: 800px !important; margin: 0 auto; }
         .pdf-mode .charts-grid { display: flex !important; flex-direction: column !important; gap: 15px !important; }
         .pdf-mode .chart-container, .pdf-mode .stat-card { background-color: #f4f4f4 !important; border-color: #cccccc !important; margin-bottom: 15px !important; page-break-inside: avoid; }
         .pdf-mode h3, .pdf-mode h4, .pdf-mode p, .pdf-mode span, .pdf-mode td, .pdf-mode th, .pdf-mode li { color: #000000 !important; }
@@ -134,23 +127,26 @@
 
             <div class="charts-grid">
                 <div class="chart-container chart-full-width">
-                    <h4 style="margin-top: 0; text-align: center;">Aktywność incydentów (Ostatnie 7 dni)</h4>
-                    <div class="chart-wrapper-small">
-                        <canvas id="trendsChart"></canvas>
-                    </div>
+                    <h4 style="margin-top: 0; text-align: center;">Aktywność (Ostatnie 7 dni)</h4>
+                    <div class="chart-wrapper-small"><canvas id="trendsChart"></canvas></div>
+                </div>
+
+                <div class="chart-container">
+                    <h4 style="margin-top: 0; text-align: center;">Aktywność (Ostatnie 12 m-cy)</h4>
+                    <div class="chart-wrapper-small"><canvas id="monthlyChart"></canvas></div>
+                </div>
+                <div class="chart-container">
+                    <h4 style="margin-top: 0; text-align: center;">Aktywność (Ostatnie 5 lat)</h4>
+                    <div class="chart-wrapper-small"><canvas id="yearlyChart"></canvas></div>
                 </div>
 
                 <div class="chart-container">
                     <h4 style="margin-top: 0; text-align: center;">Rozkład statusów</h4>
-                    <div class="chart-wrapper">
-                        <canvas id="statusChart"></canvas>
-                    </div>
+                    <div class="chart-wrapper"><canvas id="statusChart"></canvas></div>
                 </div>
                 <div class="chart-container">
                     <h4 style="margin-top: 0; text-align: center;">Najczęstsze typy zagrożeń</h4>
-                    <div class="chart-wrapper">
-                        <canvas id="typeChart"></canvas>
-                    </div>
+                    <div class="chart-wrapper"><canvas id="typeChart"></canvas></div>
                 </div>
             </div>
 
@@ -191,9 +187,14 @@
     let cameraQueues = {};
     let globalEvents = [];
 
+    // Zmienna zabezpieczająca PDF przed nadpisaniem
+    let isGeneratingPDF = false;
+
     let statusChartInstance = null;
     let typeChartInstance = null;
     let trendsChartInstance = null;
+    let monthlyChartInstance = null;
+    let yearlyChartInstance = null;
 
     const map = L.map('map-container').setView([50.0647, 19.9450], 13);
     L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png', { maxZoom: 20 }).addTo(map);
@@ -214,6 +215,9 @@
     }
 
     async function fetchAlertsAndMap() {
+        // Blokada odświeżania na czas generowania raportu
+        if (isGeneratingPDF) return;
+
         try {
             const res = await fetch(url + 'api/events');
             if (!res.ok) return;
@@ -298,6 +302,16 @@
     }
 
     function updateCharts(countNew, countAcc, countRej, typeCounts, allEvents) {
+        const commonLineOptions = {
+            maintainAspectRatio: false,
+            scales: {
+                y: { beginAtZero: true, ticks: { color: 'white', stepSize: 1 }, grid: { color: '#444' } },
+                x: { ticks: { color: 'white' }, grid: { color: '#444' } }
+            },
+            plugins: { legend: { display: false } }
+        };
+
+        // --- 1. KOŁOWY ---
         const ctxStatus = document.getElementById('statusChart').getContext('2d');
         if (statusChartInstance) statusChartInstance.destroy();
         statusChartInstance = new Chart(ctxStatus, {
@@ -309,65 +323,85 @@
             options: { plugins: { legend: { labels: { color: 'white' } } }, maintainAspectRatio: false }
         });
 
+        // --- 2. SŁUPKOWY ---
         const ctxType = document.getElementById('typeChart').getContext('2d');
         if (typeChartInstance) typeChartInstance.destroy();
         typeChartInstance = new Chart(ctxType, {
             type: 'bar',
             data: { labels: Object.keys(typeCounts), datasets: [{ label: 'Ilość', data: Object.values(typeCounts), backgroundColor: '#007bff' }] },
-            options: {
-                maintainAspectRatio: false,
-                scales: {
-                    y: { beginAtZero: true, ticks: { color: 'white', stepSize: 1 }, grid: { color: '#444' } },
-                    x: { ticks: { color: 'white' }, grid: { display: false } }
-                },
-                plugins: { legend: { display: false } }
-            }
+            options: { ...commonLineOptions, scales: { ...commonLineOptions.scales, x: { ...commonLineOptions.scales.x, grid: { display: false } } } }
         });
 
+        // --- 3. TRENDY DZIENNE (7 DNI) ---
         const last7Days = [...Array(7)].map((_, i) => {
-            const d = new Date();
-            d.setDate(d.getDate() - 6 + i);
+            const d = new Date(); d.setDate(d.getDate() - 6 + i);
             return `${d.getDate().toString().padStart(2, '0')}.${(d.getMonth() + 1).toString().padStart(2, '0')}`;
         });
+        const dailyDataObj = {}; last7Days.forEach(d => dailyDataObj[d] = 0);
 
-        const trendDataObj = {};
-        last7Days.forEach(date => trendDataObj[date] = 0);
+        // --- 4. TRENDY MIESIĘCZNE (12 MSCY) ---
+        const monthNames = ["Sty", "Lut", "Mar", "Kwi", "Maj", "Cze", "Lip", "Sie", "Wrz", "Paź", "Lis", "Gru"];
+        const last12Months = [];
+        for(let i=11; i>=0; i--) {
+            const d = new Date(); d.setMonth(d.getMonth() - i);
+            last12Months.push(`${monthNames[d.getMonth()]} ${d.getFullYear().toString().slice(2)}`);
+        }
+        const monthlyDataObj = {}; last12Months.forEach(m => monthlyDataObj[m] = 0);
 
+        // --- 5. TRENDY ROCZNE (5 LAT) ---
+        const currentYear = new Date().getFullYear();
+        const last5Years = [currentYear-4, currentYear-3, currentYear-2, currentYear-1, currentYear].map(String);
+        const yearlyDataObj = {}; last5Years.forEach(y => yearlyDataObj[y] = 0);
+
+        // --- SEGREGACJA DANYCH ---
         allEvents.forEach(ev => {
             if (ev.status === 'ACCEPTED') {
                 const d = new Date(ev.timestamp);
-                const dateKey = `${d.getDate().toString().padStart(2, '0')}.${(d.getMonth() + 1).toString().padStart(2, '0')}`;
-                if (trendDataObj[dateKey] !== undefined) trendDataObj[dateKey]++;
+
+                // Dzienne
+                const dailyKey = `${d.getDate().toString().padStart(2, '0')}.${(d.getMonth() + 1).toString().padStart(2, '0')}`;
+                if (dailyDataObj[dailyKey] !== undefined) dailyDataObj[dailyKey]++;
+
+                // Miesięczne
+                const monthlyKey = `${monthNames[d.getMonth()]} ${d.getFullYear().toString().slice(2)}`;
+                if (monthlyDataObj[monthlyKey] !== undefined) monthlyDataObj[monthlyKey]++;
+
+                // Roczne
+                const yearlyKey = String(d.getFullYear());
+                if (yearlyDataObj[yearlyKey] !== undefined) yearlyDataObj[yearlyKey]++;
             }
         });
 
-        const ctxTrend = document.getElementById('trendsChart').getContext('2d');
+        // Rysowanie trendów dziennych
+        const ctxTrends = document.getElementById('trendsChart').getContext('2d');
         if (trendsChartInstance) trendsChartInstance.destroy();
-        trendsChartInstance = new Chart(ctxTrend, {
+        trendsChartInstance = new Chart(ctxTrends, {
             type: 'line',
-            data: {
-                labels: last7Days,
-                datasets: [{
-                    label: 'Potwierdzone incydenty',
-                    data: last7Days.map(day => trendDataObj[day]),
-                    borderColor: '#ff4d4d',
-                    backgroundColor: 'rgba(255, 77, 77, 0.2)',
-                    fill: true,
-                    tension: 0.3
-                }]
-            },
-            options: {
-                maintainAspectRatio: false,
-                scales: {
-                    y: { beginAtZero: true, ticks: { color: 'white', stepSize: 1 }, grid: { color: '#444' } },
-                    x: { ticks: { color: 'white' }, grid: { color: '#444' } }
-                },
-                plugins: { legend: { display: false } }
-            }
+            data: { labels: last7Days, datasets: [{ label: 'Incydenty', data: last7Days.map(d => dailyDataObj[d]), borderColor: '#ff4d4d', backgroundColor: 'rgba(255, 77, 77, 0.2)', fill: true, tension: 0.3 }] },
+            options: commonLineOptions
+        });
+
+        // Rysowanie trendów miesięcznych
+        const ctxMonthly = document.getElementById('monthlyChart').getContext('2d');
+        if (monthlyChartInstance) monthlyChartInstance.destroy();
+        monthlyChartInstance = new Chart(ctxMonthly, {
+            type: 'line',
+            data: { labels: last12Months, datasets: [{ label: 'Incydenty', data: last12Months.map(m => monthlyDataObj[m]), borderColor: '#ffc107', backgroundColor: 'rgba(255, 193, 7, 0.2)', fill: true, tension: 0.3 }] },
+            options: commonLineOptions
+        });
+
+        // Rysowanie trendów rocznych
+        const ctxYearly = document.getElementById('yearlyChart').getContext('2d');
+        if (yearlyChartInstance) yearlyChartInstance.destroy();
+        yearlyChartInstance = new Chart(ctxYearly, {
+            type: 'bar',
+            data: { labels: last5Years, datasets: [{ label: 'Incydenty', data: last5Years.map(y => yearlyDataObj[y]), backgroundColor: '#17a2b8' }] },
+            options: commonLineOptions
         });
     }
 
     async function fetchHotspotsRanking() {
+        if (isGeneratingPDF) return;
         try {
             const res = await fetch(url + 'api/events/hotspots');
             if (!res.ok) return;
@@ -458,27 +492,30 @@
         document.body.removeChild(link);
     }
 
+    // Funkcja pomocnicza do bezpiecznej zmiany wszystkich czcionek na wykresach
+    function setAllChartsFontColor(color) {
+        const charts = [statusChartInstance, typeChartInstance, trendsChartInstance, monthlyChartInstance, yearlyChartInstance];
+        charts.forEach(chart => {
+            if(!chart) return;
+            if (chart.options.plugins && chart.options.plugins.legend && chart.options.plugins.legend.labels) {
+                chart.options.plugins.legend.labels.color = color;
+            }
+            if (chart.options.scales && chart.options.scales.x && chart.options.scales.x.ticks) {
+                chart.options.scales.x.ticks.color = color;
+            }
+            if (chart.options.scales && chart.options.scales.y && chart.options.scales.y.ticks) {
+                chart.options.scales.y.ticks.color = color;
+            }
+            chart.update('none');
+        });
+    }
+
     function exportToPDF() {
+        isGeneratingPDF = true; // Wstrzymanie pętli aktualizacyjnej
+
         const element = document.getElementById('pdf-content');
-
-        // Zmuszamy układ to sztywnej szerokości A4
         element.classList.add('pdf-mode');
-
-        // Wymuszenie czarnego koloru na WSZYSTKICH wykresach
-        if(statusChartInstance) {
-            statusChartInstance.options.plugins.legend.labels.color = '#000000';
-            statusChartInstance.update('none');
-        }
-        if(typeChartInstance) {
-            typeChartInstance.options.scales.x.ticks.color = '#000000';
-            typeChartInstance.options.scales.y.ticks.color = '#000000';
-            typeChartInstance.update('none');
-        }
-        if(trendsChartInstance) {
-            trendsChartInstance.options.scales.x.ticks.color = '#000000';
-            trendsChartInstance.options.scales.y.ticks.color = '#000000';
-            trendsChartInstance.update('none');
-        }
+        setAllChartsFontColor('#000000');
 
         const opt = {
             margin:       10,
@@ -488,26 +525,11 @@
             jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
         };
 
-        // Opóźnienie 400ms pozwala na 100% upewnienie się że wykresy i grid zostały przerysowane przez przeglądarkę na wymiary z .pdf-mode
         setTimeout(() => {
             html2pdf().set(opt).from(element).save().then(() => {
-                // Powrót do normalnego układu po zapisie PDF
                 element.classList.remove('pdf-mode');
-
-                if(statusChartInstance) {
-                    statusChartInstance.options.plugins.legend.labels.color = 'white';
-                    statusChartInstance.update('none');
-                }
-                if(typeChartInstance) {
-                    typeChartInstance.options.scales.x.ticks.color = 'white';
-                    typeChartInstance.options.scales.y.ticks.color = 'white';
-                    typeChartInstance.update('none');
-                }
-                if(trendsChartInstance) {
-                    trendsChartInstance.options.scales.x.ticks.color = 'white';
-                    trendsChartInstance.options.scales.y.ticks.color = 'white';
-                    trendsChartInstance.update('none');
-                }
+                setAllChartsFontColor('white');
+                isGeneratingPDF = false; // Zezwolenie na dalsze odświeżanie
             });
         }, 400);
     }
