@@ -45,8 +45,12 @@
         .border-rej { border-color: #6c757d; color: #6c757d; }
 
         .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
-        .chart-full-width { grid-column: 1 / -1; } /* Zajmuje całą szerokość w widoku webowym */
+        .chart-full-width { grid-column: 1 / -1; }
         .chart-container { background: #2a2a2a; padding: 15px; border-radius: 10px; }
+
+        /* KLUCZOWE ZABEZPIECZENIE PRZED PUCHNIĘCIEM WYKRESÓW */
+        .chart-wrapper { position: relative; height: 220px; width: 100%; }
+        .chart-wrapper-small { position: relative; height: 160px; width: 100%; }
 
         .ranking-list { list-style: none; padding: 0; margin: 0; }
         .ranking-item { display: flex; justify-content: space-between; padding: 12px; border-bottom: 1px solid #444; }
@@ -59,10 +63,16 @@
         .data-table th, .data-table td { padding: 10px; border-bottom: 1px solid #444; }
         .data-table th { color: #aaa; text-transform: uppercase; font-size: 12px; }
 
-        /* SPECJALNE STYLE DLA PDF (ZAPOBIEGA UCINANIU WYKRESÓW) */
-        .pdf-mode { background-color: #ffffff !important; color: #000000 !important; }
-        .pdf-mode .charts-grid { display: block !important; } /* Wymusza układ jeden pod drugim zamiast kolumn */
-        .pdf-mode .chart-container, .pdf-mode .stat-card { background-color: #f4f4f4 !important; border-color: #cccccc !important; margin-bottom: 20px !important; page-break-inside: avoid; }
+        /* SPECJALNE STYLE DLA PDF (IDEALNE DOPASOWANIE DO A4) */
+        .pdf-mode {
+            background-color: #ffffff !important;
+            color: #000000 !important;
+            width: 800px !important; /* Sztywna szerokość równa A4 */
+            max-width: 800px !important;
+            margin: 0 auto;
+        }
+        .pdf-mode .charts-grid { display: flex !important; flex-direction: column !important; gap: 15px !important; }
+        .pdf-mode .chart-container, .pdf-mode .stat-card { background-color: #f4f4f4 !important; border-color: #cccccc !important; margin-bottom: 15px !important; page-break-inside: avoid; }
         .pdf-mode h3, .pdf-mode h4, .pdf-mode p, .pdf-mode span, .pdf-mode td, .pdf-mode th, .pdf-mode li { color: #000000 !important; }
         .pdf-mode .data-table th, .pdf-mode .data-table td { border-bottom-color: #cccccc !important; }
         .pdf-mode .danger-text { color: #d32f2f !important; font-weight: bold; }
@@ -123,20 +133,24 @@
             </div>
 
             <div class="charts-grid">
-                <!-- NOWY WYKRES: Trendy dzienne na całej szerokości -->
                 <div class="chart-container chart-full-width">
                     <h4 style="margin-top: 0; text-align: center;">Aktywność incydentów (Ostatnie 7 dni)</h4>
-                    <canvas id="trendsChart" height="80"></canvas>
+                    <div class="chart-wrapper-small">
+                        <canvas id="trendsChart"></canvas>
+                    </div>
                 </div>
 
-                <!-- Pozostałe wykresy -->
                 <div class="chart-container">
                     <h4 style="margin-top: 0; text-align: center;">Rozkład statusów</h4>
-                    <canvas id="statusChart" height="200"></canvas>
+                    <div class="chart-wrapper">
+                        <canvas id="statusChart"></canvas>
+                    </div>
                 </div>
                 <div class="chart-container">
                     <h4 style="margin-top: 0; text-align: center;">Najczęstsze typy zagrożeń</h4>
-                    <canvas id="typeChart" height="200"></canvas>
+                    <div class="chart-wrapper">
+                        <canvas id="typeChart"></canvas>
+                    </div>
                 </div>
             </div>
 
@@ -179,7 +193,7 @@
 
     let statusChartInstance = null;
     let typeChartInstance = null;
-    let trendsChartInstance = null; // Instancja nowego wykresu trendów
+    let trendsChartInstance = null;
 
     const map = L.map('map-container').setView([50.0647, 19.9450], 13);
     L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png', { maxZoom: 20 }).addTo(map);
@@ -284,7 +298,6 @@
     }
 
     function updateCharts(countNew, countAcc, countRej, typeCounts, allEvents) {
-        // --- 1. KOŁOWY: Statusy ---
         const ctxStatus = document.getElementById('statusChart').getContext('2d');
         if (statusChartInstance) statusChartInstance.destroy();
         statusChartInstance = new Chart(ctxStatus, {
@@ -296,7 +309,6 @@
             options: { plugins: { legend: { labels: { color: 'white' } } }, maintainAspectRatio: false }
         });
 
-        // --- 2. SŁUPKOWY: Typy ---
         const ctxType = document.getElementById('typeChart').getContext('2d');
         if (typeChartInstance) typeChartInstance.destroy();
         typeChartInstance = new Chart(ctxType, {
@@ -312,7 +324,6 @@
             }
         });
 
-        // --- 3. LINIOWY: Trendy (Ostatnie 7 dni) ---
         const last7Days = [...Array(7)].map((_, i) => {
             const d = new Date();
             d.setDate(d.getDate() - 6 + i);
@@ -450,9 +461,10 @@
     function exportToPDF() {
         const element = document.getElementById('pdf-content');
 
+        // Zmuszamy układ to sztywnej szerokości A4
         element.classList.add('pdf-mode');
 
-        // Wymuszenie czarnego koloru na WSZYSTKICH wykresach przed generowaniem PDF
+        // Wymuszenie czarnego koloru na WSZYSTKICH wykresach
         if(statusChartInstance) {
             statusChartInstance.options.plugins.legend.labels.color = '#000000';
             statusChartInstance.update('none');
@@ -476,11 +488,12 @@
             jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
         };
 
+        // Opóźnienie 400ms pozwala na 100% upewnienie się że wykresy i grid zostały przerysowane przez przeglądarkę na wymiary z .pdf-mode
         setTimeout(() => {
             html2pdf().set(opt).from(element).save().then(() => {
+                // Powrót do normalnego układu po zapisie PDF
                 element.classList.remove('pdf-mode');
 
-                // Przywracanie białych czcionek Chart.js
                 if(statusChartInstance) {
                     statusChartInstance.options.plugins.legend.labels.color = 'white';
                     statusChartInstance.update('none');
