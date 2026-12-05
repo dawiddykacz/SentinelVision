@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Panel Monitoringu SentinelVision</title>
 
-    <!-- Leaflet CSS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 
     <style>
@@ -126,6 +125,11 @@
                 <ul id="hotspots-list" class="ranking-list">Brak danych.</ul>
             </div>
 
+            <div class="chart-container" style="margin-top: 20px;">
+                <h4 style="margin-top: 0;">Ostatnie potwierdzone incydenty (Historia)</h4>
+                <ul id="recent-events-list" class="ranking-list">Brak danych.</ul>
+            </div>
+
         </div>
     </div>
 
@@ -171,17 +175,33 @@
             globalEvents = events;
 
             const container = document.getElementById('alerts-container');
+            const recentList = document.getElementById('recent-events-list');
             container.innerHTML = '';
+            recentList.innerHTML = '';
 
             let countNew = 0, countAcc = 0, countRej = 0;
             let typeCounts = {};
 
-            events.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).forEach(ev => {
+            events.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 
+            let acceptedCounter = 0;
+
+            events.forEach(ev => {
                 if(ev.status === 'NEW') countNew++;
                 if(ev.status === 'ACCEPTED') {
                     countAcc++;
                     typeCounts[ev.eventType] = (typeCounts[ev.eventType] || 0) + 1;
+
+                    if(acceptedCounter < 10) {
+                        const evtDate = new Date(ev.timestamp).toLocaleString('pl-PL');
+                        const camStr = ev.cameraId ? ev.cameraId.split('-')[0] : 'Brak';
+                        recentList.innerHTML += `
+                            <li class="ranking-item">
+                                <span>${evtDate} - <b style="color:#ff4d4d;">${ev.eventType}</b></span>
+                                <span>Kamera: ${camStr}</span>
+                            </li>`;
+                        acceptedCounter++;
+                    }
                 }
                 if(ev.status === 'REJECTED') countRej++;
 
@@ -197,6 +217,8 @@
                     </div>
                 `;
             });
+
+            if(acceptedCounter === 0) recentList.innerHTML = 'Brak zdarzeń.';
 
             document.getElementById('stat-new').innerText = countNew;
             document.getElementById('stat-acc').innerText = countAcc;
@@ -252,7 +274,7 @@
             data: {
                 labels: Object.keys(typeCounts),
                 datasets: [{
-                    label: 'Ilość potwierdzonych zagrożeń',
+                    label: 'Ilość',
                     data: Object.values(typeCounts),
                     backgroundColor: '#007bff'
                 }]
@@ -345,7 +367,6 @@
 
     function exportDataToCSV() {
         if(globalEvents.length === 0) { alert('Brak danych w bazie do eksportu.'); return; }
-
         let csvContent = "\uFEFFData;Typ Zdarzenia;Wykryto;Pewnosc %;Status;Kamera ID\n";
         globalEvents.forEach(ev => {
             const date = new Date(ev.timestamp).toLocaleString('pl-PL');
@@ -353,7 +374,6 @@
             const item = ev.itemType || "-";
             csvContent += `${date};${ev.eventType};${item};${conf};${ev.status};${ev.cameraId}\n`;
         });
-
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const link = document.createElement("a");
         link.href = URL.createObjectURL(blob);
@@ -373,11 +393,11 @@
         const textNodes = element.querySelectorAll('h3, h4, p, span');
         textNodes.forEach(t => t.style.color = '#000');
 
-        if (statusChartInstance) {
+        if(statusChartInstance) {
             statusChartInstance.options.plugins.legend.labels.color = '#000000';
             statusChartInstance.update('none');
         }
-        if (typeChartInstance) {
+        if(typeChartInstance) {
             typeChartInstance.options.scales.x.ticks.color = '#000000';
             typeChartInstance.options.scales.y.ticks.color = '#000000';
             typeChartInstance.update('none');
@@ -397,22 +417,24 @@
                 element.style.color = '#ffffff';
                 cards.forEach(c => { c.style.backgroundColor = '#2a2a2a'; c.style.borderBottomColor = '#444'; });
                 textNodes.forEach(t => t.style.color = '');
+
                 document.querySelector('.border-new p').style.color = '#aaa';
                 document.querySelector('.border-acc p').style.color = '#aaa';
                 document.querySelector('.border-rej p').style.color = '#aaa';
-                document.querySelector('.ranking-count').style.color = '#ff4d4d';
 
-                if (statusChartInstance) {
+                document.querySelectorAll('.ranking-count').forEach(el => el.style.color = '#ff4d4d');
+
+                if(statusChartInstance) {
                     statusChartInstance.options.plugins.legend.labels.color = 'white';
                     statusChartInstance.update('none');
                 }
-                if (typeChartInstance) {
+                if(typeChartInstance) {
                     typeChartInstance.options.scales.x.ticks.color = 'white';
                     typeChartInstance.options.scales.y.ticks.color = 'white';
                     typeChartInstance.update('none');
                 }
             });
-        }, 100);
+        }, 400);
     }
 
     setInterval(fetchActiveCameras, 3000);
