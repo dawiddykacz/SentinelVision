@@ -478,6 +478,23 @@
         document.body.removeChild(link);
     }
 
+    function setAllChartsFontColor(color) {
+        const charts = [statusChartInstance, typeChartInstance, trendsChartInstance, monthlyChartInstance, yearlyChartInstance];
+        charts.forEach(chart => {
+            if(!chart) return;
+            if (chart.options.plugins && chart.options.plugins.legend && chart.options.plugins.legend.labels) {
+                chart.options.plugins.legend.labels.color = color;
+            }
+            if (chart.options.scales && chart.options.scales.x && chart.options.scales.x.ticks) {
+                chart.options.scales.x.ticks.color = color;
+            }
+            if (chart.options.scales && chart.options.scales.y && chart.options.scales.y.ticks) {
+                chart.options.scales.y.ticks.color = color;
+            }
+            chart.update('none');
+        });
+    }
+
     function getChartFastJpeg(chartId) {
         const canvas = document.getElementById(chartId);
         if (!canvas) return null;
