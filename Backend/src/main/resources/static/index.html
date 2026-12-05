@@ -373,9 +373,15 @@
         const textNodes = element.querySelectorAll('h3, h4, p, span');
         textNodes.forEach(t => t.style.color = '#000');
 
-        Chart.defaults.color = '#000';
-        if(typeChartInstance) typeChartInstance.update();
-        if(statusChartInstance) statusChartInstance.update();
+        if (statusChartInstance) {
+            statusChartInstance.options.plugins.legend.labels.color = '#000000';
+            statusChartInstance.update('none');
+        }
+        if (typeChartInstance) {
+            typeChartInstance.options.scales.x.ticks.color = '#000000';
+            typeChartInstance.options.scales.y.ticks.color = '#000000';
+            typeChartInstance.update('none');
+        }
 
         const opt = {
             margin:       10,
@@ -385,20 +391,28 @@
             jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
         };
 
-        html2pdf().set(opt).from(element).save().then(() => {
-            element.style.backgroundColor = '#121212';
-            element.style.color = '#ffffff';
-            cards.forEach(c => { c.style.backgroundColor = '#2a2a2a'; c.style.borderBottomColor = '#444'; });
-            textNodes.forEach(t => t.style.color = '');
-            document.querySelector('.border-new p').style.color = '#aaa';
-            document.querySelector('.border-acc p').style.color = '#aaa';
-            document.querySelector('.border-rej p').style.color = '#aaa';
-            document.querySelector('.ranking-count').style.color = '#ff4d4d';
+        setTimeout(() => {
+            html2pdf().set(opt).from(element).save().then(() => {
+                element.style.backgroundColor = '#121212';
+                element.style.color = '#ffffff';
+                cards.forEach(c => { c.style.backgroundColor = '#2a2a2a'; c.style.borderBottomColor = '#444'; });
+                textNodes.forEach(t => t.style.color = '');
+                document.querySelector('.border-new p').style.color = '#aaa';
+                document.querySelector('.border-acc p').style.color = '#aaa';
+                document.querySelector('.border-rej p').style.color = '#aaa';
+                document.querySelector('.ranking-count').style.color = '#ff4d4d';
 
-            Chart.defaults.color = '#fff';
-            if(typeChartInstance) typeChartInstance.update();
-            if(statusChartInstance) statusChartInstance.update();
-        });
+                if (statusChartInstance) {
+                    statusChartInstance.options.plugins.legend.labels.color = 'white';
+                    statusChartInstance.update('none');
+                }
+                if (typeChartInstance) {
+                    typeChartInstance.options.scales.x.ticks.color = 'white';
+                    typeChartInstance.options.scales.y.ticks.color = 'white';
+                    typeChartInstance.update('none');
+                }
+            });
+        }, 100);
     }
 
     setInterval(fetchActiveCameras, 3000);
