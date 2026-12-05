@@ -3,7 +3,7 @@ package pk.computer.vision.backend.controllers;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
-import pk.computer.vision.backend.service.PdfReportService;
+import pk.computer.vision.backend.services.PdfReportService;
 import pk.computer.vision.backend.dto.PdfReportRequest;
 
 import java.time.LocalDate;
