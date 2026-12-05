@@ -10,9 +10,11 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import pk.computer.vision.backend.dto.PdfReportRequest;
+import pk.computer.vision.backend.repositories.AnomalyEventRepository;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,6 +22,9 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class PdfReportServiceTest {
+
+    @Mock
+    private AnomalyEventRepository eventRepository;
 
     @InjectMocks
     private PdfReportService pdfReportService;
@@ -36,19 +41,21 @@ class PdfReportServiceTest {
     }
 
     @Test
-    void shouldGeneratePdfSuccessfullyWithoutCharts() throws IOException {
+    void shouldGeneratePdfSuccessfullyWithoutCharts() throws Exception {
         PdfReportRequest request = new PdfReportRequest();
 
-        assertDoesNotThrow(() -> pdfReportService.exportToPdf(request, response),
-                "Serwis powinien wygenerować PDF bez błędów, ignorując puste wykresy.");
+        when(eventRepository.findAll()).thenReturn(Collections.emptyList());
+
+        assertDoesNotThrow(() -> pdfReportService.exportToPdf(request, response));
 
         verify(response, times(1)).getOutputStream();
+        verify(eventRepository, times(1)).findAll();
 
-        assertTrue(mockOutputStream.getBytes().length > 0, "Wygenerowany plik PDF nie powinien być pusty.");
+        assertTrue(mockOutputStream.getBytes().length > 0);
     }
 
     @Test
-    void shouldGeneratePdfSuccessfullyWithCharts() throws IOException {
+    void shouldGeneratePdfSuccessfullyWithCharts() throws Exception {
         PdfReportRequest request = new PdfReportRequest();
 
         String dummyBase64Image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
@@ -59,19 +66,16 @@ class PdfReportServiceTest {
         request.setStatusChart(dummyBase64Image);
         request.setTypeChart(dummyBase64Image);
 
-        assertDoesNotThrow(() -> pdfReportService.exportToPdf(request, response),
-                "Serwis powinien zdekodować Base64 i wkleić obrazy do PDF bez rzucania wyjątków.");
+        when(eventRepository.findAll()).thenReturn(Collections.emptyList());
+
+        assertDoesNotThrow(() -> pdfReportService.exportToPdf(request, response));
 
         verify(response, times(1)).getOutputStream();
-        assertTrue(mockOutputStream.getBytes().length > 1000,
-                "Wygenerowany PDF z wykresami powinien zawierać więcej danych bajtowych.");
+        verify(eventRepository, times(1)).findAll();
+
+        assertTrue(mockOutputStream.getBytes().length > 1000);
     }
 
-    /**
-     * Wewnętrzna klasa pomocnicza symulująca strumień wyjściowy serwera Tomcat (ServletOutputStream).
-     * Pozwala przechwycić wygenerowany plik PDF do pamięci RAM (ByteArrayOutputStream),
-     * zamiast wysyłać go przez sieć.
-     */
     private static class MockServletOutputStream extends ServletOutputStream {
         private final ByteArrayOutputStream baos = new ByteArrayOutputStream();
 
