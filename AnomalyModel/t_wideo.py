@@ -23,10 +23,7 @@ while cap.isOpened():
 
     frame_count += 1
 
-    # Dla przyspieszenia testów, jeśli wideo jest duże, można je zmniejszyć:
-    # frame = cv2.resize(frame, (640, 480))
-
-    alerts = process_frame(frame, camera_id="CAM_VIDEO_01")
+    alerts, annotated_frame = process_frame(frame, camera_id=f"CAM_TEST", is_video=True)
 
     if alerts:
         for a in alerts:

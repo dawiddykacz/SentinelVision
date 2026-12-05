@@ -6,6 +6,8 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
+import java.util.Locale;
+
 @Service
 public class EmailService {
     @Autowired
@@ -23,7 +25,9 @@ public class EmailService {
             message.setFrom(fromEmail);
             message.setTo(toEmail);
             message.setSubject("🚨 ALARM MONITORINGU: " + eventType);
-            message.setText(String.format("Wykryto zagrożenie w systemie SentinelVision.\n\nTyp: %s\nKamera: %s\nPewność modelu: %.2f%%\n\nZaloguj się do panelu, aby zweryfikować zdarzenie.",
+            message.setText(String.format(
+                    Locale.US,
+                    "Wykryto zagrożenie w systemie SentinelVision.\n\nTyp: %s\nKamera: %s\nPewność modelu: %.2f%%\n\nZaloguj się do panelu, aby zweryfikować zdarzenie.",
                     eventType, cameraId, confidence * 100));
             mailSender.send(message);
         } catch (Exception e) {
