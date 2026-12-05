@@ -8,32 +8,67 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 
     <style>
-        body { font-family: Arial, sans-serif; background-color: #121212; color: white; margin: 0; display: flex; }
-        .sidebar { width: 380px; background: #1e1e1e; padding: 20px; height: 100vh; overflow-y: auto; border-right: 1px solid #333; }
+        body { font-family: Arial, sans-serif; background-color: #121212; color: white; margin: 0; display: flex; overflow: hidden; }
+        .sidebar { width: 380px; background: #1e1e1e; padding: 20px; height: 100vh; overflow-y: auto; border-right: 1px solid #333; display: flex; flex-direction: column; }
         .main-content { flex: 1; padding: 20px; height: 100vh; overflow-y: auto; }
 
-        .dashboard-top { display: flex; gap: 20px; margin-bottom: 20px; }
-        .stats-box { background: #2a2a2a; padding: 15px; border-radius: 10px; flex: 1; }
-        #map-container { flex: 2; height: 350px; border-radius: 10px; border: 2px solid #444; z-index: 1;}
+        .nav-menu { display: flex; gap: 10px; margin-bottom: 20px; }
+        .nav-btn { flex: 1; padding: 12px; background: #333; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; transition: 0.3s; }
+        .nav-btn:hover { background: #444; }
+        .nav-btn.active { background: #007bff; }
 
+        .view-section { display: none; }
+        .view-section.active { display: block; }
+
+        #map-container { height: 400px; border-radius: 10px; border: 2px solid #444; z-index: 1; margin-bottom: 20px; }
         #cameras-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
         .camera-box { background: #2a2a2a; padding: 10px; border-radius: 10px; }
         video { width: 100%; border-radius: 5px; background: #000; }
 
+        #alerts-container { flex: 1; overflow-y: auto; }
         .alert-card { background: #333; padding: 10px; margin-bottom: 10px; border-radius: 5px; border-left: 5px solid #007bff; }
         .alert-card.new { border-left-color: red; }
         .alert-card.accepted { border-left-color: #28a745; opacity: 0.8; }
         .alert-card.rejected { border-left-color: #6c757d; display: none; }
 
-        .btn { padding: 5px 10px; margin-top: 10px; cursor: pointer; border: none; border-radius: 3px; color: white; }
+        .btn { padding: 5px 10px; margin-top: 10px; cursor: pointer; border: none; border-radius: 3px; color: white; font-size: 14px; }
         .btn-accept { background: #28a745; }
         .btn-reject { background: #6c757d; }
         .btn-preview { background: #17a2b8; margin-right: 5px; }
 
+        .stats-summary-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 20px; }
+        .stat-card { background: #2a2a2a; padding: 20px; border-radius: 10px; text-align: center; border-bottom: 4px solid #444; }
+        .stat-card h3 { margin: 0; font-size: 32px; }
+        .stat-card p { margin: 5px 0 0 0; color: #aaa; font-size: 14px; text-transform: uppercase; }
+        .border-new { border-color: red; color: red; }
+        .border-acc { border-color: #28a745; color: #28a745; }
+        .border-rej { border-color: #6c757d; color: #6c757d; }
+
+        .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+        .chart-full-width { grid-column: 1 / -1; }
+        .chart-container { background: #2a2a2a; padding: 15px; border-radius: 10px; }
+
+        .chart-wrapper { position: relative; height: 220px; width: 100%; }
+        .chart-wrapper-small { position: relative; height: 160px; width: 100%; }
+
         .ranking-list { list-style: none; padding: 0; margin: 0; }
-        .ranking-item { display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid #444; }
-        .ranking-item:last-child { border-bottom: none; }
+        .ranking-item { display: flex; justify-content: space-between; padding: 12px; border-bottom: 1px solid #444; }
         .ranking-count { font-weight: bold; color: #ff4d4d; }
+
+        .btn-export { background: #007bff; padding: 12px; border-radius: 5px; font-weight: bold; width: auto; display: inline-block; margin-right: 10px; border: none; color: white; cursor: pointer; }
+        .btn-export-pdf { background: #d32f2f; padding: 12px; border-radius: 5px; font-weight: bold; width: auto; display: inline-block; border: none; color: white; cursor: pointer; }
+
+        .data-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+        .data-table th, .data-table td { padding: 10px; border-bottom: 1px solid #444; }
+        .data-table th { color: #aaa; text-transform: uppercase; font-size: 12px; }
+
+        /* SPECJALNE STYLE DLA PDF (Zabezpieczenie przy łamaniu stron) */
+        .pdf-mode { background-color: #ffffff !important; color: #000000 !important; width: 800px !important; max-width: 800px !important; margin: 0 auto; }
+        .pdf-mode .charts-grid { display: flex !important; flex-direction: column !important; gap: 15px !important; }
+        .pdf-mode .chart-container, .pdf-mode .stat-card { background-color: #f4f4f4 !important; border-color: #cccccc !important; margin-bottom: 15px !important; page-break-inside: avoid; }
+        .pdf-mode h3, .pdf-mode h4, .pdf-mode p, .pdf-mode span, .pdf-mode td, .pdf-mode th, .pdf-mode li { color: #000000 !important; }
+        .pdf-mode .data-table th, .pdf-mode .data-table td { border-bottom-color: #cccccc !important; }
+        .pdf-mode .danger-text { color: #d32f2f !important; font-weight: bold; }
     </style>
 </head>
 <body>
@@ -42,60 +77,184 @@
     <div style="background:#222; padding:20px; border-radius:10px; text-align:center;">
         <img id="previewImage" style="max-width:90vw; max-height:80vh; border: 2px solid red;" />
         <br>
-        <button onclick="document.getElementById('previewModal').style.display='none'" class="btn btn-reject">Zamknij</button>
+        <button onclick="document.getElementById('previewModal').style.display='none'" class="btn btn-reject" style="margin-top: 20px; padding: 10px 20px;">Zamknij</button>
     </div>
 </div>
 
 <div class="sidebar">
+    <div class="nav-menu">
+        <button id="tab-dashboard" class="nav-btn active" onclick="switchTab('dashboard')">🎥 Kamery</button>
+        <button id="tab-stats" class="nav-btn" onclick="switchTab('stats')">📊 Statystyki</button>
+    </div>
+
     <h2>Rejestr Zdarzeń</h2>
     <div id="alerts-container">Ładowanie alertów...</div>
 </div>
 
 <div class="main-content">
-    <div class="dashboard-top">
-        <div class="stats-box">
-            <h3>Ranking Zagrożeń</h3>
-            <p style="font-size: 12px; color: #aaa;">Generowany na podstawie zaakceptowanych alertów</p>
-            <ul id="hotspots-list" class="ranking-list">Brak danych.</ul>
-        </div>
+
+    <div id="view-dashboard" class="view-section active">
         <div id="map-container"></div>
+        <h2>Monitoring na żywo</h2>
+        <div id="cameras-grid"></div>
     </div>
 
-    <h2>Monitoring na żywo</h2>
-    <div id="cameras-grid"></div>
+    <div id="view-stats" class="view-section">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <h2>Podsumowanie Zdarzeń</h2>
+            <div id="export-buttons-container">
+                <button class="btn btn-export" onclick="exportDataToCSV()">⬇️ Eksport CSV</button>
+                <button class="btn btn-export-pdf" onclick="exportToPDF()">📑 Pobierz PDF</button>
+            </div>
+        </div>
+
+        <div id="pdf-content" style="padding: 10px; border-radius: 10px;">
+
+            <div class="stats-summary-grid">
+                <div class="stat-card border-new">
+                    <h3 id="stat-new">0</h3>
+                    <p>Nowe (Wymagają akcji)</p>
+                </div>
+                <div class="stat-card border-acc">
+                    <h3 id="stat-acc">0</h3>
+                    <p>Potwierdzone incydenty</p>
+                </div>
+                <div class="stat-card border-rej">
+                    <h3 id="stat-rej">0</h3>
+                    <p>Odrzucone (Fałszywe)</p>
+                </div>
+            </div>
+
+            <div class="charts-grid">
+                <div class="chart-container chart-full-width">
+                    <h4 style="margin-top: 0; text-align: center;">Aktywność (Ostatnie 7 dni)</h4>
+                    <div class="chart-wrapper-small"><canvas id="trendsChart"></canvas></div>
+                </div>
+
+                <div class="chart-container">
+                    <h4 style="margin-top: 0; text-align: center;">Aktywność (Ostatnie 12 m-cy)</h4>
+                    <div class="chart-wrapper-small"><canvas id="monthlyChart"></canvas></div>
+                </div>
+                <div class="chart-container">
+                    <h4 style="margin-top: 0; text-align: center;">Aktywność (Ostatnie 5 lat)</h4>
+                    <div class="chart-wrapper-small"><canvas id="yearlyChart"></canvas></div>
+                </div>
+
+                <div class="chart-container">
+                    <h4 style="margin-top: 0; text-align: center;">Rozkład statusów</h4>
+                    <div class="chart-wrapper"><canvas id="statusChart"></canvas></div>
+                </div>
+                <div class="chart-container">
+                    <h4 style="margin-top: 0; text-align: center;">Najczęstsze typy zagrożeń</h4>
+                    <div class="chart-wrapper"><canvas id="typeChart"></canvas></div>
+                </div>
+            </div>
+
+            <div class="chart-container" style="margin-top: 20px;">
+                <h4 style="margin-top: 0; margin-bottom: 10px;">Najbardziej niebezpieczne strefy (Kamery)</h4>
+                <ul id="hotspots-list" class="ranking-list">Brak danych.</ul>
+            </div>
+
+            <div class="chart-container" style="margin-top: 20px;">
+                <h4 style="margin-top: 0; margin-bottom: 10px;">Historia (Ostatnie potwierdzone incydenty)</h4>
+                <table class="data-table">
+                    <thead>
+                    <tr>
+                        <th>Data i Czas</th>
+                        <th>Typ Zdarzenia</th>
+                        <th>Kamera</th>
+                    </tr>
+                    </thead>
+                    <tbody id="recent-events-tbody">
+                    <tr><td colspan="3">Brak danych.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+        </div>
+    </div>
+
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 <script>
     const url = 'http://localhost:8088/';
     let currentPlayback = {};
     let cameraQueues = {};
+    let globalEvents = [];
+
+    let isGeneratingPDF = false;
+
+    let statusChartInstance = null;
+    let typeChartInstance = null;
+    let trendsChartInstance = null;
+    let monthlyChartInstance = null;
+    let yearlyChartInstance = null;
 
     const map = L.map('map-container').setView([50.0647, 19.9450], 13);
-    L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png', {
-        maxZoom: 20,
-        attribution: '&copy; OpenStreetMap contributors'
-    }).addTo(map);
+    L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png', { maxZoom: 20 }).addTo(map);
 
     let heatLayer = null;
     let eventMarkersLayer = L.layerGroup().addTo(map);
 
+    function switchTab(tabName) {
+        document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
+        document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
+
+        document.getElementById(`tab-${tabName}`).classList.add('active');
+        document.getElementById(`view-${tabName}`).classList.add('active');
+
+        if(tabName === 'dashboard') {
+            setTimeout(() => map.invalidateSize(), 100);
+        }
+    }
+
     async function fetchAlertsAndMap() {
+        if (isGeneratingPDF) return;
+
         try {
             const res = await fetch(url + 'api/events');
             if (!res.ok) return;
             const events = await res.json();
+            globalEvents = events;
 
             const container = document.getElementById('alerts-container');
+            const recentTbody = document.getElementById('recent-events-tbody');
             container.innerHTML = '';
+            recentTbody.innerHTML = '';
 
-            events.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).forEach(ev => {
+            let countNew = 0, countAcc = 0, countRej = 0;
+            let typeCounts = {};
+
+            events.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+            let acceptedCounter = 0;
+
+            events.forEach(ev => {
+                if(ev.status === 'NEW') countNew++;
+                if(ev.status === 'ACCEPTED') {
+                    countAcc++;
+                    typeCounts[ev.eventType] = (typeCounts[ev.eventType] || 0) + 1;
+
+                    if(acceptedCounter < 10) {
+                        const evtDate = new Date(ev.timestamp).toLocaleString('pl-PL');
+                        const camStr = ev.cameraId ? ev.cameraId.split('-')[0] : 'Brak';
+                        recentTbody.innerHTML += `
+                            <tr>
+                                <td>${evtDate}</td>
+                                <td><span class="danger-text" style="color: #ff4d4d; font-weight: bold;">${ev.eventType}</span></td>
+                                <td>${camStr}</td>
+                            </tr>`;
+                        acceptedCounter++;
+                    }
+                }
+                if(ev.status === 'REJECTED') countRej++;
+
                 if(ev.status === 'REJECTED' || ev.status === 'ACCEPTED') return;
-
                 const date = new Date(ev.timestamp).toLocaleString('pl-PL');
-
                 container.innerHTML += `
                     <div class="alert-card ${ev.status.toLowerCase()}">
                         <strong>${ev.eventType}</strong> (${(ev.confidence * 100).toFixed(1)}%)<br>
@@ -107,6 +266,14 @@
                 `;
             });
 
+            if(acceptedCounter === 0) recentTbody.innerHTML = '<tr><td colspan="3" style="text-align: center;">Brak zdarzeń.</td></tr>';
+
+            document.getElementById('stat-new').innerText = countNew;
+            document.getElementById('stat-acc').innerText = countAcc;
+            document.getElementById('stat-rej').innerText = countRej;
+
+            updateCharts(countNew, countAcc, countRej, typeCounts, events);
+
             const acceptedEvents = events.filter(ev => ev.status === 'ACCEPTED' && ev.latitude && ev.longitude);
             const heatPoints = acceptedEvents.map(ev => [ev.latitude, ev.longitude, 1.0]);
 
@@ -117,22 +284,14 @@
 
             eventMarkersLayer.clearLayers();
             const locationCounts = {};
-
             acceptedEvents.forEach(ev => {
                 const key = `${ev.latitude}_${ev.longitude}`;
-                if (!locationCounts[key]) {
-                    locationCounts[key] = { count: 0, lat: ev.latitude, lng: ev.longitude, cam: ev.cameraId };
-                }
+                if (!locationCounts[key]) locationCounts[key] = { count: 0, lat: ev.latitude, lng: ev.longitude, cam: ev.cameraId };
                 locationCounts[key].count++;
             });
 
             Object.values(locationCounts).forEach(loc => {
-                const marker = L.circleMarker([loc.lat, loc.lng], {
-                    color: 'red',
-                    radius: 14,
-                    fillColor: '#ff0000',
-                    fillOpacity: 0.6
-                });
+                const marker = L.circleMarker([loc.lat, loc.lng], { color: 'red', radius: 14, fillColor: '#ff0000', fillOpacity: 0.6 });
                 marker.bindPopup(`<b>Kamera: ${loc.cam.split('-')[0]}...</b><br>Ilość zdarzeń: <b>${loc.count}</b>`);
                 eventMarkersLayer.addLayer(marker);
             });
@@ -140,7 +299,95 @@
         } catch (error) { console.error(error); }
     }
 
+    function updateCharts(countNew, countAcc, countRej, typeCounts, allEvents) {
+        const commonLineOptions = {
+            maintainAspectRatio: false,
+            scales: {
+                y: { beginAtZero: true, ticks: { color: 'white', stepSize: 1 }, grid: { color: '#444' } },
+                x: { ticks: { color: 'white' }, grid: { color: '#444' } }
+            },
+            plugins: { legend: { display: false } }
+        };
+
+        const ctxStatus = document.getElementById('statusChart').getContext('2d');
+        if (statusChartInstance) statusChartInstance.destroy();
+        statusChartInstance = new Chart(ctxStatus, {
+            type: 'doughnut',
+            data: {
+                labels: ['Nowe', 'Zaakceptowane', 'Odrzucone'],
+                datasets: [{ data: [countNew, countAcc, countRej], backgroundColor: ['#ff4d4d', '#28a745', '#6c757d'], borderWidth: 0 }]
+            },
+            options: { plugins: { legend: { labels: { color: 'white' } } }, maintainAspectRatio: false }
+        });
+
+        const ctxType = document.getElementById('typeChart').getContext('2d');
+        if (typeChartInstance) typeChartInstance.destroy();
+        typeChartInstance = new Chart(ctxType, {
+            type: 'bar',
+            data: { labels: Object.keys(typeCounts), datasets: [{ label: 'Ilość', data: Object.values(typeCounts), backgroundColor: '#007bff' }] },
+            options: { ...commonLineOptions, scales: { ...commonLineOptions.scales, x: { ...commonLineOptions.scales.x, grid: { display: false } } } }
+        });
+
+        const last7Days = [...Array(7)].map((_, i) => {
+            const d = new Date(); d.setDate(d.getDate() - 6 + i);
+            return `${d.getDate().toString().padStart(2, '0')}.${(d.getMonth() + 1).toString().padStart(2, '0')}`;
+        });
+        const dailyDataObj = {}; last7Days.forEach(d => dailyDataObj[d] = 0);
+
+        const monthNames = ["Sty", "Lut", "Mar", "Kwi", "Maj", "Cze", "Lip", "Sie", "Wrz", "Paź", "Lis", "Gru"];
+        const last12Months = [];
+        for(let i=11; i>=0; i--) {
+            const d = new Date(); d.setMonth(d.getMonth() - i);
+            last12Months.push(`${monthNames[d.getMonth()]} ${d.getFullYear().toString().slice(2)}`);
+        }
+        const monthlyDataObj = {}; last12Months.forEach(m => monthlyDataObj[m] = 0);
+
+        const currentYear = new Date().getFullYear();
+        const last5Years = [currentYear-4, currentYear-3, currentYear-2, currentYear-1, currentYear].map(String);
+        const yearlyDataObj = {}; last5Years.forEach(y => yearlyDataObj[y] = 0);
+
+        allEvents.forEach(ev => {
+            if (ev.status === 'ACCEPTED') {
+                const d = new Date(ev.timestamp);
+
+                const dailyKey = `${d.getDate().toString().padStart(2, '0')}.${(d.getMonth() + 1).toString().padStart(2, '0')}`;
+                if (dailyDataObj[dailyKey] !== undefined) dailyDataObj[dailyKey]++;
+
+                const monthlyKey = `${monthNames[d.getMonth()]} ${d.getFullYear().toString().slice(2)}`;
+                if (monthlyDataObj[monthlyKey] !== undefined) monthlyDataObj[monthlyKey]++;
+
+                const yearlyKey = String(d.getFullYear());
+                if (yearlyDataObj[yearlyKey] !== undefined) yearlyDataObj[yearlyKey]++;
+            }
+        });
+
+        const ctxTrends = document.getElementById('trendsChart').getContext('2d');
+        if (trendsChartInstance) trendsChartInstance.destroy();
+        trendsChartInstance = new Chart(ctxTrends, {
+            type: 'line',
+            data: { labels: last7Days, datasets: [{ label: 'Incydenty', data: last7Days.map(d => dailyDataObj[d]), borderColor: '#ff4d4d', backgroundColor: 'rgba(255, 77, 77, 0.2)', fill: true, tension: 0.3 }] },
+            options: commonLineOptions
+        });
+
+        const ctxMonthly = document.getElementById('monthlyChart').getContext('2d');
+        if (monthlyChartInstance) monthlyChartInstance.destroy();
+        monthlyChartInstance = new Chart(ctxMonthly, {
+            type: 'line',
+            data: { labels: last12Months, datasets: [{ label: 'Incydenty', data: last12Months.map(m => monthlyDataObj[m]), borderColor: '#ffc107', backgroundColor: 'rgba(255, 193, 7, 0.2)', fill: true, tension: 0.3 }] },
+            options: commonLineOptions
+        });
+
+        const ctxYearly = document.getElementById('yearlyChart').getContext('2d');
+        if (yearlyChartInstance) yearlyChartInstance.destroy();
+        yearlyChartInstance = new Chart(ctxYearly, {
+            type: 'bar',
+            data: { labels: last5Years, datasets: [{ label: 'Incydenty', data: last5Years.map(y => yearlyDataObj[y]), backgroundColor: '#17a2b8' }] },
+            options: commonLineOptions
+        });
+    }
+
     async function fetchHotspotsRanking() {
+        if (isGeneratingPDF) return;
         try {
             const res = await fetch(url + 'api/events/hotspots');
             if (!res.ok) return;
@@ -152,7 +399,7 @@
                 list.innerHTML += `
                     <li class="ranking-item">
                         <span>${index + 1}. Kamera ${h.cameraId.split('-')[0]}</span>
-                        <span class="ranking-count">${h.count} zdarzeń</span>
+                        <span class="danger-text" style="color: #ff4d4d; font-weight: bold;">${h.count} zdarzeń</span>
                     </li>`;
             });
         } catch (error) { console.warn('Brak danych o hotspotach'); }
@@ -163,10 +410,7 @@
             const response = await fetch(url + 'api/events');
             const events = await response.json();
             const relatedEvents = events.filter(ev => ev.cameraId === cameraId && ev.status === 'NEW');
-
-            await Promise.all(relatedEvents.map(ev =>
-                fetch(`${url}api/events/${ev.id}/status?status=ACCEPTED`, { method: 'PUT' })
-            ));
+            await Promise.all(relatedEvents.map(ev => fetch(`${url}api/events/${ev.id}/status?status=ACCEPTED`, { method: 'PUT' })));
         } else {
             await fetch(`${url}api/events/${eventId}/status?status=${status}`, { method: 'PUT' });
         }
@@ -188,7 +432,6 @@
 
             for (const [uuid, fileName] of Object.entries(activeCameras)) {
                 let camBox = document.getElementById('cam-' + uuid);
-
                 if (!camBox) {
                     cameraQueues[uuid] = [];
                     camBox = document.createElement('div');
@@ -196,22 +439,16 @@
                     camBox.id = 'cam-' + uuid;
                     camBox.innerHTML = `<div>Kamera: ${uuid.split('-')[0]}...</div><video id="video-${uuid}" autoplay muted></video>`;
                     grid.appendChild(camBox);
-
                     document.getElementById('video-' + uuid).onended = () => playNextInQueue(uuid);
                 }
-
                 if (!cameraQueues[uuid].includes(fileName) && currentPlayback[uuid] !== fileName) {
-                    if (cameraQueues[uuid].length > 0) {
-                        cameraQueues[uuid] = [fileName];
-                    } else {
-                        cameraQueues[uuid].push(fileName);
-                    }
-
+                    if (cameraQueues[uuid].length > 0) cameraQueues[uuid] = [fileName];
+                    else cameraQueues[uuid].push(fileName);
                     const videoElement = document.getElementById('video-' + uuid);
                     if (videoElement.paused || !videoElement.src) playNextInQueue(uuid);
                 }
             }
-        } catch (error) { console.error(error); }
+        } catch (error) {}
     }
 
     function playNextInQueue(uuid) {
@@ -221,9 +458,112 @@
             const videoElement = document.getElementById('video-' + uuid);
             videoElement.src = url + 'api/camera/stream/' + nextFile;
             videoElement.play().catch(()=>{});
-        } else {
-            currentPlayback[uuid] = null;
-        }
+        } else currentPlayback[uuid] = null;
+    }
+
+    function exportDataToCSV() {
+        if(globalEvents.length === 0) { alert('Brak danych w bazie.'); return; }
+        let csvContent = "\uFEFFData;Typ Zdarzenia;Wykryto;Pewnosc %;Status;Kamera ID\n";
+        globalEvents.forEach(ev => {
+            const date = new Date(ev.timestamp).toLocaleString('pl-PL');
+            const conf = (ev.confidence * 100).toFixed(0);
+            csvContent += `${date};${ev.eventType};${ev.itemType || "-"};${conf};${ev.status};${ev.cameraId}\n`;
+        });
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = `Raport_Zagrozen_${new Date().toISOString().split('T')[0]}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    function setAllChartsFontColor(color) {
+        const charts = [statusChartInstance, typeChartInstance, trendsChartInstance, monthlyChartInstance, yearlyChartInstance];
+        charts.forEach(chart => {
+            if(!chart) return;
+            if (chart.options.plugins && chart.options.plugins.legend && chart.options.plugins.legend.labels) {
+                chart.options.plugins.legend.labels.color = color;
+            }
+            if (chart.options.scales && chart.options.scales.x && chart.options.scales.x.ticks) {
+                chart.options.scales.x.ticks.color = color;
+            }
+            if (chart.options.scales && chart.options.scales.y && chart.options.scales.y.ticks) {
+                chart.options.scales.y.ticks.color = color;
+            }
+            chart.update('none');
+        });
+    }
+
+    function getChartFastJpeg(chartId) {
+        const canvas = document.getElementById(chartId);
+        if (!canvas) return null;
+
+        const tempCanvas = document.createElement('canvas');
+        tempCanvas.width = canvas.width;
+        tempCanvas.height = canvas.height;
+        const ctx = tempCanvas.getContext('2d');
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+        ctx.drawImage(canvas, 0, 0);
+
+        return tempCanvas.toDataURL('image/jpeg', 0.8);
+    }
+
+    async function exportToPDF() {
+        if (isGeneratingPDF) return;
+        isGeneratingPDF = true;
+
+        const btnPdf = document.querySelector('.btn-export-pdf');
+        const oldText = btnPdf.innerHTML;
+        btnPdf.innerHTML = '⏳ Generowanie...';
+        btnPdf.disabled = true;
+
+        setAllChartsFontColor('#000000');
+
+        setTimeout(async () => {
+            try {
+                const payload = {
+                    trendsChart: getChartFastJpeg('trendsChart'),
+                    monthlyChart: getChartFastJpeg('monthlyChart'),
+                    yearlyChart: getChartFastJpeg('yearlyChart'),
+                    statusChart: getChartFastJpeg('statusChart'),
+                    typeChart: getChartFastJpeg('typeChart')
+                };
+
+                setAllChartsFontColor('white');
+
+                const response = await fetch(url + 'api/reports/export/pdf', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    throw new Error("Serwer odrzucił żądanie (błąd " + response.status + ")");
+                }
+
+                const blob = await response.blob();
+                const downloadUrl = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = downloadUrl;
+                a.download = `Raport_SentinelVision_${new Date().toISOString().split('T')[0]}.pdf`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(downloadUrl);
+
+            } catch (error) {
+                console.error(error);
+                alert("Wystąpił błąd: " + error.message);
+                setAllChartsFontColor('white');
+            } finally {
+                btnPdf.innerHTML = oldText;
+                btnPdf.disabled = false;
+                isGeneratingPDF = false;
+            }
+        }, 150);
     }
 
     setInterval(fetchActiveCameras, 3000);
