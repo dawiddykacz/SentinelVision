@@ -41,14 +41,16 @@ public class PdfReportService {
         statsTable.addCell(createStatsCell("ODRZUCONE", "0", headerFont, normalFont));
         document.add(statsTable);
 
-        addChartImage(document, request.getTrendsChart(), "Aktywnosc (Ostatnie 7 dni)", headerFont);
-        addChartImage(document, request.getMonthlyChart(), "Aktywnosc (Ostatnie 12 m-cy)", headerFont);
+        addChartImage(document, request.getTrendsChart(), "Aktywnosc (Ostatnie 7 dni)", headerFont, true);
+        addChartImage(document, request.getMonthlyChart(), "Aktywnosc (Ostatnie 12 m-cy)", headerFont, true);
 
         document.newPage();
 
-        addChartImage(document, request.getYearlyChart(), "Aktywnosc (Ostatnie 5 lat)", headerFont);
-        addChartImage(document, request.getStatusChart(), "Rozklad statusow", headerFont);
-        addChartImage(document, request.getTypeChart(), "Najczestsze typy zagrozien", headerFont);
+        addChartImage(document, request.getYearlyChart(), "Aktywnosc (Ostatnie 5 lat)", headerFont, true);
+
+        addChartImage(document, request.getStatusChart(), "Rozklad statusow", headerFont, false);
+
+        addChartImage(document, request.getTypeChart(), "Najczestsze typy zagrozien", headerFont, true);
 
         document.newPage();
 
@@ -69,6 +71,32 @@ public class PdfReportService {
 
         document.add(historyTable);
         document.close();
+    }
+
+    private void addChartImage(Document document, String base64Data, String titleText, Font font, boolean fullWidth) throws Exception {
+        if (base64Data != null && base64Data.contains(",")) {
+            Paragraph title = new Paragraph(titleText, font);
+            title.setAlignment(Element.ALIGN_CENTER);
+            title.setSpacingAfter(5);
+            document.add(title);
+
+            String base64Image = base64Data.substring(base64Data.indexOf(",") + 1);
+            byte[] imageBytes = java.util.Base64.getDecoder().decode(base64Image);
+
+            Image img = Image.getInstance(imageBytes);
+            img.setAlignment(Element.ALIGN_CENTER);
+
+            if (fullWidth) {
+                float documentWidth = document.getPageSize().getWidth() - document.leftMargin() - document.rightMargin();
+                float scale = (documentWidth / img.getWidth()) * 100;
+                img.scalePercent(scale);
+            } else {
+                img.scaleToFit(250, 250);
+            }
+
+            img.setSpacingAfter(20f);
+            document.add(img);
+        }
     }
 
     private PdfPCell createStatsCell(String label, String value, Font headerFont, Font valueFont) {
