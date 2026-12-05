@@ -1,17 +1,19 @@
-package pk.computer.vision.backend.service;
+package pk.computer.vision.backend.services;
 
 import com.lowagie.text.*;
 import com.lowagie.text.pdf.*;
 import org.springframework.stereotype.Service;
 import jakarta.servlet.http.HttpServletResponse;
-import java.io.IOException;
+import pk.computer.vision.backend.dto.PdfReportRequest;
+
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 
 @Service
 public class PdfReportService {
 
-    public void exportToPdf(HttpServletResponse response) throws IOException {
+    public void exportToPdf(PdfReportRequest request, HttpServletResponse response) throws Exception {
         Document document = new Document(PageSize.A4);
         PdfWriter.getInstance(document, response.getOutputStream());
         document.open();
@@ -30,18 +32,25 @@ public class PdfReportService {
         subtitle.setSpacingAfter(20);
         document.add(subtitle);
 
-        long countNew = 0;
-        long countAcc = 2;
-        long countRej = 0;
-
         PdfPTable statsTable = new PdfPTable(3);
         statsTable.setWidthPercentage(100);
-        statsTable.setSpacingAfter(30);
+        statsTable.setSpacingAfter(20);
 
-        statsTable.addCell(createStatsCell("NOWE", String.valueOf(countNew), headerFont, normalFont));
-        statsTable.addCell(createStatsCell("POTWIERDZONE", String.valueOf(countAcc), headerFont, normalFont));
-        statsTable.addCell(createStatsCell("ODRZUCONE", String.valueOf(countRej), headerFont, normalFont));
+        statsTable.addCell(createStatsCell("NOWE", "0", headerFont, normalFont));
+        statsTable.addCell(createStatsCell("POTWIERDZONE", "2", headerFont, normalFont));
+        statsTable.addCell(createStatsCell("ODRZUCONE", "0", headerFont, normalFont));
         document.add(statsTable);
+
+        addChartImage(document, request.getTrendsChart(), "Aktywnosc (Ostatnie 7 dni)", headerFont);
+        addChartImage(document, request.getMonthlyChart(), "Aktywnosc (Ostatnie 12 m-cy)", headerFont);
+
+        document.newPage();
+
+        addChartImage(document, request.getYearlyChart(), "Aktywnosc (Ostatnie 5 lat)", headerFont);
+        addChartImage(document, request.getStatusChart(), "Rozklad statusow", headerFont);
+        addChartImage(document, request.getTypeChart(), "Najczestsze typy zagrozien", headerFont);
+
+        document.newPage();
 
         Paragraph historyTitle = new Paragraph("Ostatnie potwierdzone incydenty", headerFont);
         historyTitle.setSpacingAfter(10);
@@ -50,7 +59,6 @@ public class PdfReportService {
         PdfPTable historyTable = new PdfPTable(3);
         historyTable.setWidthPercentage(100);
         historyTable.setWidths(new float[]{2f, 2f, 1.5f});
-
         historyTable.addCell(new PdfPCell(new Phrase("Data i Czas", headerFont)));
         historyTable.addCell(new PdfPCell(new Phrase("Typ Zdarzenia", headerFont)));
         historyTable.addCell(new PdfPCell(new Phrase("Kamera", headerFont)));
@@ -58,10 +66,6 @@ public class PdfReportService {
         historyTable.addCell(new PdfPCell(new Phrase("2026-12-05 09:42:28", normalFont)));
         historyTable.addCell(new PdfPCell(new Phrase("DANGEROUS_ITEM", normalFont)));
         historyTable.addCell(new PdfPCell(new Phrase("05477118", normalFont)));
-
-        historyTable.addCell(new PdfPCell(new Phrase("2026-12-05 09:24:13", normalFont)));
-        historyTable.addCell(new PdfPCell(new Phrase("DANGEROUS_ITEM", normalFont)));
-        historyTable.addCell(new PdfPCell(new Phrase("9952b596", normalFont)));
 
         document.add(historyTable);
         document.close();
@@ -71,15 +75,32 @@ public class PdfReportService {
         PdfPCell cell = new PdfPCell();
         cell.setPadding(10);
         cell.setHorizontalAlignment(Element.ALIGN_CENTER);
-
         Paragraph pValue = new Paragraph(value, headerFont);
         pValue.setAlignment(Element.ALIGN_CENTER);
-
         Paragraph pLabel = new Paragraph(label, valueFont);
         pLabel.setAlignment(Element.ALIGN_CENTER);
-
         cell.addElement(pValue);
         cell.addElement(pLabel);
         return cell;
+    }
+
+    private void addChartImage(Document document, String base64Data, String titleText, Font font) throws Exception {
+        if (base64Data != null && base64Data.contains(",")) {
+            Paragraph title = new Paragraph(titleText, font);
+            title.setAlignment(Element.ALIGN_CENTER);
+            title.setSpacingAfter(5);
+            document.add(title);
+
+            String base64Image = base64Data.substring(base64Data.indexOf(",") + 1);
+            byte[] imageBytes = Base64.getDecoder().decode(base64Image);
+
+            Image img = Image.getInstance(imageBytes);
+            img.setAlignment(Element.ALIGN_CENTER);
+            img.scaleToFit(500, 250);
+
+            img.setSpacingAfter(15f);
+
+            document.add(img);
+        }
     }
 }

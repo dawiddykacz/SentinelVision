@@ -1,29 +1,31 @@
-package pk.computer.vision.backend.controller;
+package pk.computer.vision.backend.controllers;
 
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import pk.computer.vision.backend.service.PdfReportService;
+import pk.computer.vision.backend.dto.PdfReportRequest;
 
-import java.io.IOException;
 import java.time.LocalDate;
 
 @RestController
 @RequestMapping("/api/reports")
+@CrossOrigin(origins = "*")
 public class ReportController {
 
     @Autowired
     private PdfReportService pdfReportService;
 
-    @GetMapping("/export/pdf")
-    public void exportToPdf(HttpServletResponse response) throws IOException {
-        response.setContentType("application/pdf");
-        String headerKey = "Content-Disposition";
-        String headerValue = "attachment; filename=Raport_SentinelVision_" + LocalDate.now() + ".pdf";
-        response.setHeader(headerKey, headerValue);
+    @PostMapping("/export/pdf")
+    public void exportToPdf(@RequestBody PdfReportRequest request, HttpServletResponse response) {
+        try {
+            response.setContentType("application/pdf");
+            String headerValue = "attachment; filename=Raport_SentinelVision_" + LocalDate.now() + ".pdf";
+            response.setHeader("Content-Disposition", headerValue);
 
-        pdfReportService.exportToPdf(response);
+            pdfReportService.exportToPdf(request, response);
+        } catch (Exception e) {
+            response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        }
     }
 }

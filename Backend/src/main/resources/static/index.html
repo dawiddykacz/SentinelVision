@@ -478,8 +478,57 @@
         document.body.removeChild(link);
     }
 
-    function exportToPDF() {
-        window.open(url + 'api/reports/export/pdf', '_blank');
+    async function exportToPDF() {
+        if (isGeneratingPDF) return;
+        isGeneratingPDF = true;
+
+        const btnPdf = document.querySelector('.btn-export-pdf');
+        const oldText = btnPdf.innerHTML;
+        btnPdf.innerHTML = '⏳ Generowanie...';
+        btnPdf.disabled = true;
+
+        setAllChartsFontColor('#000000');
+
+        setTimeout(async () => {
+            try {
+                const payload = {
+                    trendsChart: document.getElementById('trendsChart').toDataURL('image/png', 1.0),
+                    monthlyChart: document.getElementById('monthlyChart').toDataURL('image/png', 1.0),
+                    yearlyChart: document.getElementById('yearlyChart').toDataURL('image/png', 1.0),
+                    statusChart: document.getElementById('statusChart').toDataURL('image/png', 1.0),
+                    typeChart: document.getElementById('typeChart').toDataURL('image/png', 1.0)
+                };
+
+                setAllChartsFontColor('white');
+
+                const response = await fetch(url + 'api/reports/export/pdf', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) throw new Error("Błąd podczas generowania raportu na serwerze.");
+
+                const blob = await response.blob();
+                const downloadUrl = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = downloadUrl;
+                a.download = `Raport_SentinelVision_${new Date().toISOString().split('T')[0]}.pdf`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(downloadUrl);
+
+            } catch (error) {
+                console.error(error);
+                alert("Wystąpił błąd: " + error.message);
+                setAllChartsFontColor('white');
+            } finally {
+                btnPdf.innerHTML = oldText;
+                btnPdf.disabled = false;
+                isGeneratingPDF = false;
+            }
+        }, 300);
     }
 
     setInterval(fetchActiveCameras, 3000);
