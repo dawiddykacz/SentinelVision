@@ -24,9 +24,13 @@ def test_detect_fall_pose_standing():
 
 def test_detect_fall_pose_fallen_horizontally():
     kpts = [[0, 0]] * 17
-    kpts[0] = [10, 50]
-    kpts[11] = [80, 50]
-    kpts[12] = [80, 55]
+    kpts[0] = [10, 50]  # Głowa
+    kpts[5] = [20, 50]  # Ramię
+    kpts[6] = [20, 55]  # Ramię
+    kpts[11] = [100, 50]  # Biodro
+    kpts[12] = [100, 55]  # Biodro
+    kpts[15] = [180, 50]  # Kostka
+    kpts[16] = [180, 55]  # Kostka
 
     assert detector.detect_fall_pose(kpts) is True
 
@@ -40,11 +44,19 @@ def test_process_frame_dangerous_item(mock_model_obj, mock_model_pose, mock_prod
     mock_box = MagicMock()
     mock_box.cls = [43]
     mock_box.conf = [0.85]
-    mock_box.xyxy = [[10, 10, 30, 30]]
-    mock_box.id = None
+
+    xy_mock = MagicMock()
+    xy_mock.tolist.return_value = [10, 10, 30, 30]
+    mock_box.xyxy = [xy_mock]
+
+    mock_boxes = MagicMock()
+    mock_boxes.id = None
+    mock_boxes.__len__.return_value = 1
+    mock_boxes.__iter__.return_value = iter([mock_box])
 
     mock_result = MagicMock()
-    mock_result.boxes = [mock_box]
+    mock_result.boxes = mock_boxes
+
     mock_model_obj.return_value = [mock_result]
     mock_model_pose.return_value = []
 
@@ -57,33 +69,55 @@ def test_process_frame_dangerous_item(mock_model_obj, mock_model_pose, mock_prod
     assert mock_producer.send.called
 
 
+@patch('detector.KAFKA_AVAILABLE', True)
 @patch('detector.producer')
 @patch('detector.model_pose')
 @patch('detector.model_obj')
-def test_process_frame_fall_detected(mock_model_obj, mock_model_pose, mock_producer):
+def test_process_frame_fall_detected(
+        mock_model_obj, mock_model_pose, mock_producer
+):
     frame = np.zeros((100, 100, 3), dtype=np.uint8)
 
     mock_model_obj.return_value = []
 
-    mock_pose_box = MagicMock()
-    mock_pose_box.xyxy.cpu().tolist.return_value = [[10, 50, 90, 70]]
-    mock_pose_box.conf.cpu().tolist.return_value = [0.9]
-
-    mock_kpts = MagicMock()
-    kpts_data = [[0, 0]] * 17
+    kpts_data = [[0, 0] for _ in range(17)]
     kpts_data[0] = [10, 50]
-    kpts_data[11] = [80, 50]
-    mock_kpts.xy.cpu().tolist.return_value = [kpts_data]
+    kpts_data[5] = [20, 50]
+    kpts_data[6] = [20, 55]
+    kpts_data[11] = [100, 50]
+    kpts_data[12] = [100, 55]
+    kpts_data[15] = [180, 50]
+    kpts_data[16] = [180, 55]
 
-    mock_pose_result = MagicMock()
-    mock_pose_result.boxes = mock_pose_box
-    mock_pose_result.keypoints = mock_kpts
-    mock_model_pose.return_value = [mock_pose_result]
+    def tensor_mock(data):
+        mock = MagicMock()
+        mock.cpu.return_value = mock
+        mock.tolist.return_value = data
+        return mock
 
-    alerts, _ = detector.process_frame(frame, is_video=False)
+    mock_boxes = MagicMock()
+    mock_boxes.xyxy = tensor_mock([[10, 50, 190, 70]])
+    mock_boxes.conf = tensor_mock([0.9])
+
+    mock_keypoints = MagicMock()
+    mock_keypoints.xy = tensor_mock([kpts_data])
+
+    mock_result = MagicMock()
+    mock_result.boxes = mock_boxes
+    mock_result.keypoints = mock_keypoints
+
+    mock_model_pose.return_value = [mock_result]
+
+    with patch('detector.detect_fall_pose', return_value=True):
+        alerts, _ = detector.process_frame(
+            frame,
+            camera_id="CAM_FALL_TEST",
+            is_video=False
+        )
 
     assert len(alerts) == 1
     assert alerts[0]['type'] == 'FALL_DETECTED'
+    assert alerts[0]['confidence'] == 0.9
     assert mock_producer.send.called
 
 
