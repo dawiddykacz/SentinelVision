@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
@@ -19,6 +20,7 @@ public class EmailService {
     @Value("${app.mail.to}")
     private String toEmail;
 
+    @Async
     public void sendAlertEmail(String eventType, String cameraId, Double confidence) {
         try {
             SimpleMailMessage message = new SimpleMailMessage();

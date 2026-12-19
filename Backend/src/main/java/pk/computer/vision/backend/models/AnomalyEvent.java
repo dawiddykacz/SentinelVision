@@ -13,6 +13,7 @@ public class AnomalyEvent {
 
     private String cameraId;
     private String eventType;
+    private String itemType;
     private double confidence;
     private LocalDateTime timestamp;
     private String status = "NEW";
@@ -45,6 +46,14 @@ public class AnomalyEvent {
 
     public void setEventType(String eventType) {
         this.eventType = eventType;
+    }
+
+    public String getItemType() {
+        return itemType;
+    }
+
+    public void setItemType(String itemType) {
+        this.itemType = itemType;
     }
 
     public double getConfidence() {

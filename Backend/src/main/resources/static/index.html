@@ -9,10 +9,10 @@
 
     <style>
         body { font-family: Arial, sans-serif; background-color: #121212; color: white; margin: 0; display: flex; overflow: hidden; }
-        .sidebar { width: 380px; background: #1e1e1e; padding: 20px; height: 100vh; overflow-y: auto; border-right: 1px solid #333; display: flex; flex-direction: column; }
-        .main-content { flex: 1; padding: 20px; height: 100vh; overflow-y: auto; }
+        .sidebar { width: 380px; background: #1e1e1e; padding: 20px; height: 100vh; overflow-y: auto; border-right: 1px solid #333; display: flex; flex-direction: column; box-sizing: border-box; }
+        .main-content { flex: 1; padding: 20px; height: 100vh; overflow-y: auto; box-sizing: border-box; }
 
-        .nav-menu { display: flex; gap: 10px; margin-bottom: 20px; }
+        .nav-menu { display: flex; gap: 10px; margin-bottom: 15px; }
         .nav-btn { flex: 1; padding: 12px; background: #333; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; transition: 0.3s; }
         .nav-btn:hover { background: #444; }
         .nav-btn.active { background: #007bff; }
@@ -20,10 +20,22 @@
         .view-section { display: none; }
         .view-section.active { display: block; }
 
+        .filters-panel { background: #262626; padding: 10px; border-radius: 6px; margin-bottom: 12px; border: 1px solid #383838; }
+        .filters-row { display: flex; gap: 6px; margin-bottom: 6px; }
+        .filters-row:last-child { margin-bottom: 0; }
+        .filter-input { flex: 1; min-width: 0; background: #181818; color: #fff; border: 1px solid #444; border-radius: 4px; padding: 6px 8px; font-size: 12px; }
+        .btn-filter-reset { background: #495057; color: white; border: none; border-radius: 4px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+        .btn-filter-reset:hover { background: #5c636a; }
+
         #map-container { height: 400px; border-radius: 10px; border: 2px solid #444; z-index: 1; margin-bottom: 20px; }
         #cameras-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
         .camera-box { background: #2a2a2a; padding: 10px; border-radius: 10px; }
-        video { width: 100%; border-radius: 5px; background: #000; }
+        .camera-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px; }
+        .live-badge { background: #d32f2f; color: white; font-size: 11px; font-weight: bold; padding: 2px 6px; border-radius: 4px; }
+        .video-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 5px; overflow: hidden; }
+        .video-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 5px; background: #000; }
+        .video-stage video.hidden-buffer { opacity: 0; z-index: 1; pointer-events: none; }
+        .video-stage video.active-buffer { opacity: 1; z-index: 2; }
 
         #alerts-container { flex: 1; overflow-y: auto; }
         .alert-card { background: #333; padding: 10px; margin-bottom: 10px; border-radius: 5px; border-left: 5px solid #007bff; }
@@ -87,7 +99,29 @@
         <button id="tab-stats" class="nav-btn" onclick="switchTab('stats')">📊 Statystyki</button>
     </div>
 
-    <h2>Rejestr Zdarzeń</h2>
+    <h2 style="margin: 0 0 10px 0;">Rejestr Zdarzeń</h2>
+
+    <div class="filters-panel">
+        <div class="filters-row">
+            <select id="filter-camera" class="filter-input" onchange="applyFilters()">
+                <option value="">Wszystkie kamery / lokalizacje</option>
+            </select>
+        </div>
+        <div class="filters-row">
+            <input type="date" id="filter-from" class="filter-input" title="Data od" onchange="applyFilters()" />
+            <input type="date" id="filter-to" class="filter-input" title="Data do" onchange="applyFilters()" />
+        </div>
+        <div class="filters-row">
+            <select id="filter-type" class="filter-input" onchange="applyFilters()">
+                <option value="">Wszystkie typy zagrożeń</option>
+                <option value="FALL_DETECTED">Upadek (FALL_DETECTED)</option>
+                <option value="DANGEROUS_ITEM">Broń (DANGEROUS_ITEM)</option>
+                <option value="CROWD_RUNNING">Zbiegowisko (CROWD_RUNNING)</option>
+            </select>
+            <button class="btn-filter-reset" onclick="resetFilters()">Reset</button>
+        </div>
+    </div>
+
     <div id="alerts-container">Ładowanie alertów...</div>
 </div>
 
@@ -182,10 +216,11 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 <script>
-    const url = 'http://localhost:8088/';
-    let currentPlayback = {};
-    let cameraQueues = {};
+    const url = window.location.origin + '/';
+    let cameraPlayers = {};
+    let knownCameraIds = new Set();
     let globalEvents = [];
+    let lastEventsSignature = '';
 
     let isGeneratingPDF = false;
 
@@ -213,14 +248,69 @@
         }
     }
 
+    function buildEventsQueryUrl() {
+        const params = new URLSearchParams();
+        const cameraId = document.getElementById('filter-camera').value;
+        const from = document.getElementById('filter-from').value;
+        const to = document.getElementById('filter-to').value;
+        const eventType = document.getElementById('filter-type').value;
+
+        if (cameraId) params.set('cameraId', cameraId);
+        if (from) params.set('from', from);
+        if (to) params.set('to', to);
+        if (eventType) params.set('eventType', eventType);
+
+        const qs = params.toString();
+        return url + 'api/events' + (qs ? '?' + qs : '');
+    }
+
+    function updateCameraFilterOptions(events) {
+        events.forEach(ev => {
+            if (ev.cameraId) knownCameraIds.add(ev.cameraId);
+        });
+        const select = document.getElementById('filter-camera');
+        const currentVal = select.value;
+        const existingValues = new Set(Array.from(select.options).map(o => o.value));
+
+        knownCameraIds.forEach(camId => {
+            if (!existingValues.has(camId)) {
+                const opt = document.createElement('option');
+                opt.value = camId;
+                opt.textContent = `Kamera ${camId.split('-')[0]} (${camId.slice(0, 12)}...)`;
+                select.appendChild(opt);
+            }
+        });
+        select.value = currentVal;
+    }
+
+    function applyFilters() {
+        lastEventsSignature = '';
+        fetchAlertsAndMap();
+    }
+
+    function resetFilters() {
+        document.getElementById('filter-camera').value = '';
+        document.getElementById('filter-from').value = '';
+        document.getElementById('filter-to').value = '';
+        document.getElementById('filter-type').value = '';
+        applyFilters();
+    }
+
     async function fetchAlertsAndMap() {
         if (isGeneratingPDF) return;
 
         try {
-            const res = await fetch(url + 'api/events');
+            const res = await fetch(buildEventsQueryUrl());
             if (!res.ok) return;
             const events = await res.json();
             globalEvents = events;
+            updateCameraFilterOptions(events);
+
+            const signature = events.map(e => `${e.id}:${e.status}`).join('|');
+            if (signature === lastEventsSignature) {
+                return;
+            }
+            lastEventsSignature = signature;
 
             const container = document.getElementById('alerts-container');
             const recentTbody = document.getElementById('recent-events-tbody');
@@ -232,6 +322,7 @@
 
             events.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
             let acceptedCounter = 0;
+            let newCardsHtml = '';
 
             events.forEach(ev => {
                 if(ev.status === 'NEW') countNew++;
@@ -242,10 +333,11 @@
                     if(acceptedCounter < 10) {
                         const evtDate = new Date(ev.timestamp).toLocaleString('pl-PL');
                         const camStr = ev.cameraId ? ev.cameraId.split('-')[0] : 'Brak';
+                        const typeLabel = ev.itemType ? `${ev.eventType} (${ev.itemType})` : ev.eventType;
                         recentTbody.innerHTML += `
                             <tr>
                                 <td>${evtDate}</td>
-                                <td><span class="danger-text" style="color: #ff4d4d; font-weight: bold;">${ev.eventType}</span></td>
+                                <td><span class="danger-text" style="color: #ff4d4d; font-weight: bold;">${typeLabel}</span></td>
                                 <td>${camStr}</td>
                             </tr>`;
                         acceptedCounter++;
@@ -255,16 +347,20 @@
 
                 if(ev.status === 'REJECTED' || ev.status === 'ACCEPTED') return;
                 const date = new Date(ev.timestamp).toLocaleString('pl-PL');
-                container.innerHTML += `
+                const typeDisplay = ev.itemType ? `${ev.eventType} (${ev.itemType})` : ev.eventType;
+                const camShort = ev.cameraId ? ev.cameraId.split('-')[0] : 'Brak';
+                newCardsHtml += `
                     <div class="alert-card ${ev.status.toLowerCase()}">
-                        <strong>${ev.eventType}</strong> (${(ev.confidence * 100).toFixed(1)}%)<br>
-                        <small>Data: ${date}</small><br>
-                        <button class="btn btn-preview" onclick="showPreview('${ev.frameData}')">📸 Pokaż</button>
+                        <strong>${typeDisplay}</strong> (${(ev.confidence * 100).toFixed(1)}%)<br>
+                        <small>Kamera: ${camShort} | Data: ${date}</small><br>
+                        <button class="btn btn-preview" onclick="showPreview('${ev.frameData || ''}')">📸 Pokaż</button>
                         <button class="btn btn-accept" onclick="updateStatus(${ev.id}, 'ACCEPTED', '${ev.cameraId}')">Akceptuj</button>
                         <button class="btn btn-reject" onclick="updateStatus(${ev.id}, 'REJECTED', '${ev.cameraId}')">Odrzuć</button>
                     </div>
                 `;
             });
+
+            container.innerHTML = newCardsHtml || '<p style="color:#888; font-size:13px;">Brak nowych alertów dla wybranych filtrów.</p>';
 
             if(acceptedCounter === 0) recentTbody.innerHTML = '<tr><td colspan="3" style="text-align: center;">Brak zdarzeń.</td></tr>';
 
@@ -302,6 +398,7 @@
     function updateCharts(countNew, countAcc, countRej, typeCounts, allEvents) {
         const commonLineOptions = {
             maintainAspectRatio: false,
+            animation: false,
             scales: {
                 y: { beginAtZero: true, ticks: { color: 'white', stepSize: 1 }, grid: { color: '#444' } },
                 x: { ticks: { color: 'white' }, grid: { color: '#444' } }
@@ -317,7 +414,7 @@
                 labels: ['Nowe', 'Zaakceptowane', 'Odrzucone'],
                 datasets: [{ data: [countNew, countAcc, countRej], backgroundColor: ['#ff4d4d', '#28a745', '#6c757d'], borderWidth: 0 }]
             },
-            options: { plugins: { legend: { labels: { color: 'white' } } }, maintainAspectRatio: false }
+            options: { animation: false, plugins: { legend: { labels: { color: 'white' } } }, maintainAspectRatio: false }
         });
 
         const ctxType = document.getElementById('typeChart').getContext('2d');
@@ -328,11 +425,15 @@
             options: { ...commonLineOptions, scales: { ...commonLineOptions.scales, x: { ...commonLineOptions.scales.x, grid: { display: false } } } }
         });
 
-        const last7Days = [...Array(7)].map((_, i) => {
+        const formatDayKey = (d) => `${d.getFullYear()}-${(d.getMonth() + 1).toString().padStart(2, '0')}-${d.getDate().toString().padStart(2, '0')}`;
+        const last7DayKeys = [];
+        const last7DayLabels = [];
+        for (let i = 0; i < 7; i++) {
             const d = new Date(); d.setDate(d.getDate() - 6 + i);
-            return `${d.getDate().toString().padStart(2, '0')}.${(d.getMonth() + 1).toString().padStart(2, '0')}`;
-        });
-        const dailyDataObj = {}; last7Days.forEach(d => dailyDataObj[d] = 0);
+            last7DayKeys.push(formatDayKey(d));
+            last7DayLabels.push(`${d.getDate().toString().padStart(2, '0')}.${(d.getMonth() + 1).toString().padStart(2, '0')}`);
+        }
+        const dailyDataObj = {}; last7DayKeys.forEach(k => dailyDataObj[k] = 0);
 
         const monthNames = ["Sty", "Lut", "Mar", "Kwi", "Maj", "Cze", "Lip", "Sie", "Wrz", "Paź", "Lis", "Gru"];
         const last12Months = [];
@@ -350,7 +451,7 @@
             if (ev.status === 'ACCEPTED') {
                 const d = new Date(ev.timestamp);
 
-                const dailyKey = `${d.getDate().toString().padStart(2, '0')}.${(d.getMonth() + 1).toString().padStart(2, '0')}`;
+                const dailyKey = formatDayKey(d);
                 if (dailyDataObj[dailyKey] !== undefined) dailyDataObj[dailyKey]++;
 
                 const monthlyKey = `${monthNames[d.getMonth()]} ${d.getFullYear().toString().slice(2)}`;
@@ -365,7 +466,7 @@
         if (trendsChartInstance) trendsChartInstance.destroy();
         trendsChartInstance = new Chart(ctxTrends, {
             type: 'line',
-            data: { labels: last7Days, datasets: [{ label: 'Incydenty', data: last7Days.map(d => dailyDataObj[d]), borderColor: '#ff4d4d', backgroundColor: 'rgba(255, 77, 77, 0.2)', fill: true, tension: 0.3 }] },
+            data: { labels: last7DayLabels, datasets: [{ label: 'Incydenty', data: last7DayKeys.map(k => dailyDataObj[k]), borderColor: '#ff4d4d', backgroundColor: 'rgba(255, 77, 77, 0.2)', fill: true, tension: 0.3 }] },
             options: commonLineOptions
         });
 
@@ -414,13 +515,111 @@
         } else {
             await fetch(`${url}api/events/${eventId}/status?status=${status}`, { method: 'PUT' });
         }
+        lastEventsSignature = '';
         fetchAlertsAndMap();
         fetchHotspotsRanking();
     }
 
     function showPreview(base64Data) {
+        if (!base64Data) return;
         document.getElementById('previewImage').src = "data:image/jpeg;base64," + base64Data;
         document.getElementById('previewModal').style.display = 'flex';
+    }
+
+    // Double-buffered low-latency video player per camera
+    function ensureCameraPlayer(uuid) {
+        if (cameraPlayers[uuid]) return cameraPlayers[uuid];
+
+        const grid = document.getElementById('cameras-grid');
+        const camBox = document.createElement('div');
+        camBox.className = 'camera-box';
+        camBox.id = 'cam-' + uuid;
+        camBox.innerHTML = `
+            <div class="camera-header">
+                <span>Kamera: ${uuid.split('-')[0]}...</span>
+                <span class="live-badge">LIVE</span>
+            </div>
+            <div class="video-stage">
+                <video id="video-a-${uuid}" class="active-buffer" muted playsinline preload="auto"></video>
+                <video id="video-b-${uuid}" class="hidden-buffer" muted playsinline preload="auto"></video>
+            </div>
+        `;
+        grid.appendChild(camBox);
+
+        const videoA = document.getElementById('video-a-' + uuid);
+        const videoB = document.getElementById('video-b-' + uuid);
+
+        const player = {
+            videos: [videoA, videoB],
+            activeIdx: 0,
+            currentFile: null,
+            preloadedFile: null,
+            pendingFile: null,
+            lastSeen: Date.now()
+        };
+
+        videoA.onended = () => advanceCameraPlayer(uuid);
+        videoB.onended = () => advanceCameraPlayer(uuid);
+
+        cameraPlayers[uuid] = player;
+        knownCameraIds.add(uuid);
+        updateCameraFilterOptions([]);
+        return player;
+    }
+
+    function enqueueCameraChunk(uuid, fileName) {
+        const player = ensureCameraPlayer(uuid);
+        player.lastSeen = Date.now();
+
+        if (player.currentFile === fileName || player.preloadedFile === fileName) {
+            return;
+        }
+
+        const activeVideo = player.videos[player.activeIdx];
+        const standbyVideo = player.videos[1 - player.activeIdx];
+
+        if (!player.currentFile || activeVideo.ended || activeVideo.paused) {
+            player.currentFile = fileName;
+            player.preloadedFile = null;
+            player.pendingFile = null;
+            activeVideo.src = url + 'api/camera/stream/' + fileName;
+            activeVideo.className = 'active-buffer';
+            standbyVideo.className = 'hidden-buffer';
+            activeVideo.play().catch(() => {});
+        } else {
+            // Keep only the latest chunk in standby buffer to avoid accumulating latency
+            player.preloadedFile = fileName;
+            player.pendingFile = null;
+            standbyVideo.src = url + 'api/camera/stream/' + fileName;
+            standbyVideo.load();
+        }
+    }
+
+    function advanceCameraPlayer(uuid) {
+        const player = cameraPlayers[uuid];
+        if (!player) return;
+
+        if (player.preloadedFile) {
+            const nextIdx = 1 - player.activeIdx;
+            const prevVideo = player.videos[player.activeIdx];
+            const nextVideo = player.videos[nextIdx];
+
+            player.activeIdx = nextIdx;
+            player.currentFile = player.preloadedFile;
+            player.preloadedFile = null;
+
+            nextVideo.className = 'active-buffer';
+            prevVideo.className = 'hidden-buffer';
+            nextVideo.play().catch(() => {});
+
+            if (player.pendingFile) {
+                const pending = player.pendingFile;
+                player.pendingFile = null;
+                enqueueCameraChunk(uuid, pending);
+            }
+        } else {
+            player.currentFile = null;
+        }
     }
 
     async function fetchActiveCameras() {
@@ -428,37 +627,48 @@
             const res = await fetch(url + 'api/camera/active-cameras');
             if (!res.ok) return;
             const activeCameras = await res.json();
-            const grid = document.getElementById('cameras-grid');
 
             for (const [uuid, fileName] of Object.entries(activeCameras)) {
-                let camBox = document.getElementById('cam-' + uuid);
-                if (!camBox) {
-                    cameraQueues[uuid] = [];
-                    camBox = document.createElement('div');
-                    camBox.className = 'camera-box';
-                    camBox.id = 'cam-' + uuid;
-                    camBox.innerHTML = `<div>Kamera: ${uuid.split('-')[0]}...</div><video id="video-${uuid}" autoplay muted></video>`;
-                    grid.appendChild(camBox);
-                    document.getElementById('video-' + uuid).onended = () => playNextInQueue(uuid);
-                }
-                if (!cameraQueues[uuid].includes(fileName) && currentPlayback[uuid] !== fileName) {
-                    if (cameraQueues[uuid].length > 0) cameraQueues[uuid] = [fileName];
-                    else cameraQueues[uuid].push(fileName);
-                    const videoElement = document.getElementById('video-' + uuid);
-                    if (videoElement.paused || !videoElement.src) playNextInQueue(uuid);
+                enqueueCameraChunk(uuid, fileName);
+            }
+
+            // Remove offline cameras (> 25s since last chunk)
+            const now = Date.now();
+            for (const uuid of Object.keys(cameraPlayers)) {
+                if (!activeCameras[uuid] && now - cameraPlayers[uuid].lastSeen > 25000) {
+                    const box = document.getElementById('cam-' + uuid);
+                    if (box) box.remove();
+                    delete cameraPlayers[uuid];
                 }
             }
         } catch (error) {}
     }
 
-    function playNextInQueue(uuid) {
-        if (cameraQueues[uuid] && cameraQueues[uuid].length > 0) {
-            const nextFile = cameraQueues[uuid].shift();
-            currentPlayback[uuid] = nextFile;
-            const videoElement = document.getElementById('video-' + uuid);
-            videoElement.src = url + 'api/camera/stream/' + nextFile;
-            videoElement.play().catch(()=>{});
-        } else currentPlayback[uuid] = null;
+    function connectRealtimeStreams() {
+        try {
+            const videoEvents = new EventSource(url + 'api/camera/stream-events');
+            videoEvents.addEventListener('chunk', (e) => {
+                try {
+                    const data = JSON.parse(e.data);
+                    if (data.sessionId && data.fileName) {
+                        enqueueCameraChunk(data.sessionId, data.fileName);
+                    }
+                } catch (_) {}
+            });
+        } catch (e) {
+            console.warn('SSE video stream niedostępny, używam pollingu.');
+        }
+
+        try {
+            const alertEvents = new EventSource(url + 'api/events/stream');
+            alertEvents.addEventListener('new-alert', () => {
+                lastEventsSignature = '';
+                fetchAlertsAndMap();
+                fetchHotspotsRanking();
+            });
+        } catch (e) {
+            console.warn('SSE alert stream niedostępny, używam pollingu.');
+        }
     }
 
     function exportDataToCSV() {
@@ -566,9 +776,10 @@
         }, 150);
     }
 
-    setInterval(fetchActiveCameras, 3000);
-    setInterval(fetchAlertsAndMap, 5000);
-    setInterval(fetchHotspotsRanking, 10000);
+    connectRealtimeStreams();
+    setInterval(fetchActiveCameras, 10000);
+    setInterval(fetchAlertsAndMap, 15000);
+    setInterval(fetchHotspotsRanking, 20000);
 
     fetchActiveCameras();
     fetchAlertsAndMap();
