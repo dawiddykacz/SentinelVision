@@ -4,6 +4,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -19,7 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -39,19 +40,16 @@ public class VideoControllerTest {
     private VideoController videoController;
 
     private static final String UPLOAD_DIR = "uploads/videos/";
-    private static final String UPLOAD_DIR2 = "uploads2/videos/";
 
     @BeforeEach
     void setUp() throws IOException {
         mockMvc = MockMvcBuilders.standaloneSetup(videoController).build();
         Files.createDirectories(Paths.get(UPLOAD_DIR));
-        Files.createDirectories(Paths.get(UPLOAD_DIR2));
     }
 
     @AfterEach
     void tearDown() throws IOException {
         FileSystemUtils.deleteRecursively(Paths.get("uploads"));
-        FileSystemUtils.deleteRecursively(Paths.get("uploads2"));
     }
 
     @Test
@@ -72,29 +70,37 @@ public class VideoControllerTest {
     }
 
     @Test
-    void uploadVideo_WhenValidFile_ShouldSaveAndSendToKafka() throws Exception {
+    void uploadVideo_WhenValidFile_ShouldSaveAndSendToKafkaWithTimestamp() throws Exception {
         MockMultipartFile validFile = new MockMultipartFile("file", "test.mp4", "video/mp4", "dummy-content".getBytes());
 
         mockMvc.perform(multipart("/api/camera/upload/session-123")
                         .file(validFile))
                 .andExpect(status().isOk());
 
-        verify(kafkaTemplate, times(1)).send(eq("video_uploads"), anyString());
+        ArgumentCaptor<String> messageCaptor = ArgumentCaptor.forClass(String.class);
+        verify(kafkaTemplate, times(1)).send(eq("video_uploads"), messageCaptor.capture());
+        String payload = messageCaptor.getValue();
+        assertTrue(payload.contains("\"session_id\":\"session-123\""));
+        assertTrue(payload.contains("\"uploaded_at\":"));
     }
 
     @Test
-    void getActiveCameras_ShouldReturnMapOfActiveSessions() throws Exception {
-        File file1 = new File(UPLOAD_DIR2 + "session1_1000000000.mp4");
+    void getActiveCameras_ShouldReturnMapOfActiveSessionsAndIgnoreAlertVideos() throws Exception {
+        File file1 = new File(UPLOAD_DIR + "session1_1000000000.mp4");
         file1.createNewFile();
         file1.setLastModified(System.currentTimeMillis());
 
-        File file2 = new File(UPLOAD_DIR2 + "session2_1000000000.mp4");
+        File alertFile = new File(UPLOAD_DIR + "session1_1000000001_alert.mp4");
+        alertFile.createNewFile();
+        alertFile.setLastModified(System.currentTimeMillis() + 1000);
+
+        File file2 = new File(UPLOAD_DIR + "session2_1000000000.mp4");
         file2.createNewFile();
         file2.setLastModified(System.currentTimeMillis() - 30000);
 
         mockMvc.perform(get("/api/camera/active-cameras"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.session1").exists())
+                .andExpect(jsonPath("$.session1").value("session1_1000000000.mp4"))
                 .andExpect(jsonPath("$.session2").doesNotExist());
     }
 
@@ -106,11 +112,11 @@ public class VideoControllerTest {
 
     @Test
     void getLatestVideo_WhenFilesExist_ShouldReturnLatestFileName() throws Exception {
-        File file1 = new File(UPLOAD_DIR2 + "session1_1000.mp4");
+        File file1 = new File(UPLOAD_DIR + "session1_1000.mp4");
         file1.createNewFile();
         file1.setLastModified(System.currentTimeMillis() - 10000);
 
-        File file2 = new File(UPLOAD_DIR2 + "session2_2000.mp4");
+        File file2 = new File(UPLOAD_DIR + "session2_2000.mp4");
         file2.createNewFile();
         file2.setLastModified(System.currentTimeMillis());
 
@@ -122,7 +128,7 @@ public class VideoControllerTest {
     @Test
     void streamVideo_WhenFileExists_ShouldReturnVideo() throws Exception {
         String fileName = "stream_test.mp4";
-        Path filePath = Paths.get(UPLOAD_DIR2 + fileName);
+        Path filePath = Paths.get(UPLOAD_DIR + fileName);
         Files.write(filePath, "dummy-video-content".getBytes());
 
         mockMvc.perform(get("/api/camera/stream/" + fileName))
@@ -134,5 +140,11 @@ public class VideoControllerTest {
     void streamVideo_WhenFileDoesNotExist_ShouldReturnNotFound() throws Exception {
         mockMvc.perform(get("/api/camera/stream/nonexistent.mp4"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void streamVideo_WhenPathTraversal_ShouldReturnBadRequest() throws Exception {
+        mockMvc.perform(get("/api/camera/stream/..secret.mp4"))
+                .andExpect(status().isBadRequest());
     }
 }

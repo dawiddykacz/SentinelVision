@@ -7,7 +7,7 @@ SentinelVision is a distributed video surveillance system utilizing Artificial I
 * **Fall Detection (YOLOv8-Pose):** Advanced skeleton analysis (comparing head vs. pelvis Y-coordinates), making it resilient to various camera perspectives and falls along the Z-axis.
 * **Dangerous Tool Detection:** Automatic detection of knives, baseball bats, and scissors.
 * **Crowd & Panic Analysis:** Detects multiple people running simultaneously, indicating potential panic or crowd emergencies.
-* **Multi-Camera Dashboard:** A web-based control panel served by Spring Boot, dynamically displaying streams from all active cameras with a short delay (~5 seconds, Near Real-Time).
+* **Multi-Camera Dashboard:** A web-based control panel served by Spring Boot, dynamically displaying streams from all active cameras with low latency (~2–3 seconds via SSE push and double-buffered video playback), interactive map heatmaps, event filtering (by date, camera, and type), and CSV/PDF reporting.
 * **Evidence Recording:** Automatically annotates threat frames (drawing red bounding boxes) and saves them as isolated video clips (`_alert.mp4`).
 
 ## 🏗 System Architecture
@@ -15,19 +15,19 @@ SentinelVision is a distributed video surveillance system utilizing Artificial I
 The project consists of three main modules communicating asynchronously via Apache Kafka:
 
 1. **Mobile Application (React Native / Expo):**
-   Acts as a wireless IP camera. It records and sends video in 5-second chunks (Multipart) to the server, tagging them with a unique session identifier (UUID).
+   Acts as a wireless IP camera. It records and sends muted 480p video in 2-second chunks (Multipart) to the server, tagging them with a unique session identifier (UUID) and cleaning up temporary local files after upload.
 
 2. **Backend (Java / Spring Boot):**
-   Manages camera sessions, receives video chunks, saves them to a shared disk, and notifies the AI module via Kafka. It also utilizes an in-memory **H2 Database** for fast data handling and serves the HTML/JS dashboard to the end user.
+   Manages camera sessions, receives video chunks, saves them to a shared disk (with automatic cleanup of old raw chunks), pushes live chunk & alert updates via SSE, and notifies the AI module via Kafka. Uses **PostgreSQL** for persistent event storage and serves the HTML/JS dashboard to the end user.
 
 3. **AI Module (Python / YOLOv8):**
-   Acts as a Kafka consumer. It fetches information about newly uploaded files, analyzes the frames for threats, and saves the processed evidence back to the shared disk.
+   Acts as a Kafka consumer. It analyzes frames at ~5 FPS using `yolov8s` and `yolov8s-pose` (accelerated via OpenVINO on CPU or FP16 on CUDA GPU), skips stale queued messages to avoid backlog, and encodes `_alert.mp4` evidence only when a threat is detected.
 
 ### Technologies Used:
 
-* **Frontend:** React Native, Expo, CSS Grid (Web Dashboard)
-* **Backend:** Java 17, Spring Boot, H2 Database
-* **AI / ML:** Python 3.10, OpenCV (Headless), Ultralytics YOLOv8 (Object & Pose)
+* **Frontend:** React Native, Expo, CSS Grid, Leaflet, Chart.js (Web Dashboard)
+* **Backend:** Java 17, Spring Boot, PostgreSQL, Spring Kafka, OpenPDF
+* **AI / ML:** Python 3.10, OpenCV (Headless), Ultralytics YOLOv8s (Object & Pose), OpenVINO
 * **Infrastructure:** Docker, Docker Compose, Apache Kafka, Zookeeper
 
 ## ⚙️ Prerequisites

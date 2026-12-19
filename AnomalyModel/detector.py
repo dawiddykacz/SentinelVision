@@ -3,19 +3,48 @@ import json
 import base64
 import math
 import os
+import time
 from collections import defaultdict
 from ultralytics import YOLO
 from kafka import KafkaProducer, KafkaConsumer
-import time
 
-model_obj = YOLO('yolov8s.pt')  #  do broni i śledzenia tłumu
-model_pose = YOLO('yolov8s-pose.pt')  # YOLO-Pose do analizy szkieletu
+try:
+    import torch
+    USE_CUDA = torch.cuda.is_available()
+except Exception:
+    USE_CUDA = False
 
-KAFKA_URL = 'kafka:9092'
+
+def _load_model(pt_name, task):
+    if USE_CUDA:
+        print(f"Ładowanie modelu {pt_name} na GPU (CUDA, FP16).")
+        return YOLO(pt_name)
+    ov_dir = pt_name.replace('.pt', '_openvino_model')
+    if os.path.isdir(ov_dir):
+        print(f"Ładowanie zoptymalizowanego modelu OpenVINO: {ov_dir}")
+        return YOLO(ov_dir, task=task)
+    onnx_path = pt_name.replace('.pt', '.onnx')
+    if os.path.isfile(onnx_path):
+        print(f"Ładowanie zoptymalizowanego modelu ONNX: {onnx_path}")
+        return YOLO(onnx_path, task=task)
+    print(f"Ładowanie modelu PyTorch: {pt_name}")
+    return YOLO(pt_name)
+
+
+model_obj = _load_model('yolov8s.pt', task='detect')        # do broni i śledzenia tłumu
+model_pose = _load_model('yolov8s-pose.pt', task='pose')    # YOLO-Pose do analizy szkieletu
+
+KAFKA_URL = os.getenv('KAFKA_URL', 'kafka:9092')
+TARGET_ANALYSIS_FPS = float(os.getenv('TARGET_ANALYSIS_FPS', '5.0'))
+MAX_MESSAGE_AGE_SECONDS = float(os.getenv('MAX_MESSAGE_AGE_SECONDS', '15.0'))
+ALERT_PREVIEW_MAX_WIDTH = 640
 
 DANGEROUS_CLASSES = {43: "KNIFE", 34: "BASEBALL_BAT", 76: "SCISSORS"}
-track_history = defaultdict(list)
-HISTORY_LENGTH = 5
+TARGET_CLASSES = [0, 34, 43, 76]
+
+track_history = defaultdict(lambda: defaultdict(list))
+HISTORY_LENGTH = 3
+MAX_TRACKS_PER_CAMERA = 200
 last_kafka_alert_time = defaultdict(float)
 CROWD_THRESHOLD = 3
 
@@ -71,16 +100,43 @@ def detect_fall_pose(keypoints):
     return False
 
 
-def process_frame(frame, camera_id="CAM_01", is_video=True):
+def _encode_preview_jpeg(frame):
     frame_h, frame_w = frame.shape[:2]
+    preview = frame
+    if frame_w > ALERT_PREVIEW_MAX_WIDTH:
+        scale = ALERT_PREVIEW_MAX_WIDTH / float(frame_w)
+        preview = cv2.resize(frame, (ALERT_PREVIEW_MAX_WIDTH, max(1, int(frame_h * scale))))
+    _, buffer = cv2.imencode('.jpg', preview, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+    return base64.b64encode(buffer).decode('utf-8')
 
-    results_obj = model_obj.track(frame, persist=True, tracker="bytetrack.yaml",
-                                  verbose=False) if is_video else model_obj(frame, verbose=False)
 
-    results_pose = model_pose(frame, verbose=False)
+def process_frame(frame, camera_id="CAM_01", is_video=True):
+    infer_kwargs = {"verbose": False}
+    if USE_CUDA:
+        infer_kwargs["half"] = True
+
+    if is_video:
+        results_obj = model_obj.track(
+            frame,
+            persist=True,
+            tracker="bytetrack.yaml",
+            classes=TARGET_CLASSES,
+            conf=0.35,
+            **infer_kwargs
+        )
+    else:
+        results_obj = model_obj(
+            frame,
+            classes=TARGET_CLASSES,
+            conf=0.35,
+            **infer_kwargs
+        )
+
+    results_pose = model_pose(frame, conf=0.45, **infer_kwargs)
 
     alerts = []
     running_people_count = 0
+    cam_tracks = track_history[camera_id]
 
     for result in results_obj:
         boxes = result.boxes
@@ -103,21 +159,35 @@ def process_frame(frame, camera_id="CAM_01", is_video=True):
                     cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
                     person_height = y2 - y1
 
-                    track = track_history[track_id]
+                    track = cam_tracks[track_id]
                     track.append((cx, cy))
                     if len(track) > HISTORY_LENGTH:
                         track.pop(0)
                     if len(track) == HISTORY_LENGTH:
                         distance = math.hypot(cx - track[0][0], cy - track[0][1])
-                        if distance > max(10.0, person_height * 0.12):
+                        if distance > max(12.0, person_height * 0.16):
                             running_people_count += 1
 
             elif cls_id in DANGEROUS_CLASSES:
-                alerts.append({"type": "DANGEROUS_ITEM", "item": DANGEROUS_CLASSES[cls_id], "confidence": confidence,
-                               "coords": coords})
+                alerts.append({
+                    "type": "DANGEROUS_ITEM",
+                    "item": DANGEROUS_CLASSES[cls_id],
+                    "confidence": confidence,
+                    "coords": coords
+                })
+
+    if len(cam_tracks) > MAX_TRACKS_PER_CAMERA:
+        oldest_keys = list(cam_tracks.keys())[:-MAX_TRACKS_PER_CAMERA // 2]
+        for key in oldest_keys:
+            del cam_tracks[key]
 
     if running_people_count >= CROWD_THRESHOLD:
-        alerts.append({"type": "CROWD_RUNNING", "running_count": running_people_count, "confidence": 1.0, "coords": []})
+        alerts.append({
+            "type": "CROWD_RUNNING",
+            "running_count": running_people_count,
+            "confidence": 1.0,
+            "coords": []
+        })
 
     for result in results_pose:
         if result.keypoints is None:
@@ -145,10 +215,13 @@ def process_frame(frame, camera_id="CAM_01", is_video=True):
         current_time = time.time()
 
         if current_time - last_kafka_alert_time[camera_id] > 5.0:
-            _, buffer = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
-            payload = {"camera_id": camera_id, "alerts": alerts, "frame_data": base64.b64encode(buffer).decode('utf-8')}
+            payload = {
+                "camera_id": camera_id,
+                "alerts": alerts,
+                "frame_data": _encode_preview_jpeg(frame)
+            }
             producer.send('security_events', payload)
-            producer.flush()
+            producer.flush(timeout=1)
 
             last_kafka_alert_time[camera_id] = current_time
 
@@ -156,39 +229,65 @@ def process_frame(frame, camera_id="CAM_01", is_video=True):
 
 
 def process_video_file(file_path, session_id):
+    started_at = time.time()
     print(f"Rozpoczęto analizę wideo: {file_path}")
     cap = cv2.VideoCapture(file_path)
     if not cap.isOpened():
         return
 
-    frame_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    frame_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    fps = int(cap.get(cv2.CAP_PROP_FPS)) or 30
+    raw_w = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
+    raw_h = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+    raw_fps = cap.get(cv2.CAP_PROP_FPS)
 
-    out_path = file_path.replace(".mp4", "_alert.mp4")
-    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    out = cv2.VideoWriter(out_path, fourcc, fps, (frame_width, frame_height))
+    frame_width = int(raw_w) if isinstance(raw_w, (int, float)) and raw_w > 0 else 0
+    frame_height = int(raw_h) if isinstance(raw_h, (int, float)) and raw_h > 0 else 0
+    fps = float(raw_fps) if isinstance(raw_fps, (int, float)) and raw_fps > 0 else 30.0
+
+    frame_step = max(1, int(round(fps / TARGET_ANALYSIS_FPS))) if TARGET_ANALYSIS_FPS > 0 else 1
+    out_fps = max(1.0, fps / frame_step)
 
     event_detected = False
+    analyzed_frames = []
+    frame_idx = 0
 
     while True:
         ret, frame = cap.read()
         if not ret:
             break
 
-        alerts, annotated_frame = process_frame(frame, camera_id=session_id, is_video=True)
-        if alerts:
-            event_detected = True
+        if frame_idx % frame_step == 0:
+            alerts, annotated_frame = process_frame(frame, camera_id=session_id, is_video=True)
+            if alerts:
+                event_detected = True
+            analyzed_frames.append(annotated_frame)
 
-        out.write(annotated_frame)
+        frame_idx += 1
 
     cap.release()
-    out.release()
 
-    if not event_detected:
-        os.remove(out_path)
+    if event_detected and analyzed_frames:
+        out_path = file_path.replace(".mp4", "_alert.mp4")
+        h, w = analyzed_frames[0].shape[:2]
+        out_w = frame_width or w
+        out_h = frame_height or h
+        fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+        out = cv2.VideoWriter(out_path, fourcc, out_fps, (out_w, out_h))
+        for f in analyzed_frames:
+            out.write(f)
+        out.release()
+        print(f"Zapisano oznaczony film ze zdarzeniem: {out_path} ({len(analyzed_frames)} klatek w {time.time() - started_at:.2f}s)")
     else:
-        print(f"Zapisano oznaczony film ze zdarzeniem: {out_path}")
+        print(f"Zakończono analizę bez zagrożeń: {file_path} ({len(analyzed_frames)}/{frame_idx} klatek w {time.time() - started_at:.2f}s)")
+
+
+def is_message_stale(data, now_ms=None):
+    uploaded_at = data.get('uploaded_at')
+    if uploaded_at is None:
+        return False
+    if now_ms is None:
+        now_ms = time.time() * 1000.0
+    age_seconds = (now_ms - float(uploaded_at)) / 1000.0
+    return age_seconds > MAX_MESSAGE_AGE_SECONDS
 
 
 def start_kafka_consumer():
@@ -199,6 +298,7 @@ def start_kafka_consumer():
     consumer = KafkaConsumer(
         'video_uploads',
         bootstrap_servers=[KAFKA_URL],
+        group_id='vision-analyzer-group',
         value_deserializer=lambda m: json.loads(m.decode('utf-8')),
         auto_offset_reset='latest'
     )
@@ -208,6 +308,10 @@ def start_kafka_consumer():
         data = message.value
         file_path = data.get('file_path')
         session_id = data.get('session_id')
+
+        if is_message_stale(data):
+            print(f"Pominięto przestarzały klip (> {MAX_MESSAGE_AGE_SECONDS}s): {file_path}")
+            continue
 
         if file_path and os.path.exists(file_path):
             process_video_file(file_path, session_id)

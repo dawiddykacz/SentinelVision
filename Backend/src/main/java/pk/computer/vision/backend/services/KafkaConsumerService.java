@@ -28,6 +28,9 @@ public class KafkaConsumerService {
     @Autowired
     private CooldownService cooldownService;
 
+    @Autowired(required = false)
+    private AlertSseService alertSseService;
+
     private final ConcurrentHashMap<String, LocalDateTime> throttleMap = new ConcurrentHashMap<>();
 
     @KafkaListener(topics = "security_events", groupId = "vision-backend-group")
@@ -56,6 +59,9 @@ public class KafkaConsumerService {
                 AnomalyEvent event = new AnomalyEvent();
                 event.setCameraId(cameraId);
                 event.setEventType(eventType);
+                if (alert.hasNonNull("item")) {
+                    event.setItemType(alert.path("item").asText());
+                }
                 event.setConfidence(alert.path("confidence").asDouble(1.0));
                 event.setTimestamp(LocalDateTime.now());
                 event.setStatus("NEW");
@@ -68,6 +74,9 @@ public class KafkaConsumerService {
                 }
 
                 eventRepository.save(event);
+                if (alertSseService != null) {
+                    alertSseService.broadcastNewAlert(cameraId, eventType);
+                }
                 emailService.sendAlertEmail(event.getEventType(), cameraId, event.getConfidence());
             }
         } catch (Exception e) {

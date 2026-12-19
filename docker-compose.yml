@@ -67,7 +67,6 @@ services:
       APP_MAIL_TO: ${MAIL_TO}
     volumes:
       - ./uploads:/app/uploads
-      - ./uploads2:/app/uploads2
 
   analyzer:
     build:
@@ -76,6 +75,9 @@ services:
     restart: always
     depends_on:
       - kafka
+    environment:
+      TARGET_ANALYSIS_FPS: "5"
+      MAX_MESSAGE_AGE_SECONDS: "15"
     volumes:
       - ./uploads:/app/uploads
 

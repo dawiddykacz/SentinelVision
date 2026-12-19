@@ -5,11 +5,11 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Location from 'expo-location';
 
 export default function App() {
-  const [hasPermission, setHasPermission] = useState(false);
+  const [hasPermission, setHasPermission] = useState<boolean | null>(false);
   const [isRecording, setIsRecording] = useState(false);
-  const cameraRef = useRef(null); 
+  const cameraRef = useRef<CameraView | null>(null);
   const isRecordingRef = useRef(false);
-  const locationIntervalRef = useRef(null);
+  const locationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // WPISZ TUTAJ IP SWOJEGO KOMPUTERA W SIECI WI-FI!
   const BASE_URL = 'http://192.168.1.101:8088';
@@ -28,7 +28,7 @@ export default function App() {
     })();
   }, []);
 
-  const startLocationTracking = (sessionId) => {
+  const startLocationTracking = (sessionId: string) => {
     locationIntervalRef.current = setInterval(async () => {
       try {
         let location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
@@ -49,13 +49,13 @@ export default function App() {
     if (locationIntervalRef.current) clearInterval(locationIntervalRef.current);
   };
 
-  const startRecordingLoop = async (sessionId) => {
+  const startRecordingLoop = async (sessionId: string) => {
     while (isRecordingRef.current) {
       try {
-        const data = await cameraRef.current.recordAsync({ maxDuration: 5 });
+        const data = await cameraRef.current?.recordAsync({ maxDuration: 2 });
         if (data && data.uri) uploadVideo(data.uri, sessionId);
-        await new Promise(resolve => setTimeout(resolve, 500));
-      } catch (error) { await new Promise(resolve => setTimeout(resolve, 1000)); }
+        await new Promise(resolve => setTimeout(resolve, 50));
+      } catch (error) { await new Promise(resolve => setTimeout(resolve, 500)); }
     }
   };
 
@@ -85,7 +85,13 @@ export default function App() {
       await FileSystem.uploadAsync(`${BASE_URL}/api/camera/upload/${sessionId}`, uri, {
         httpMethod: 'POST', uploadType: 1, fieldName: 'file', mimeType: 'video/mp4',
       });
-    } catch (error) { console.error('Błąd wysyłania wideo:', error); }
+    } catch (error) {
+      console.error('Błąd wysyłania wideo:', error);
+    } finally {
+      try {
+        await FileSystem.deleteAsync(uri, { idempotent: true });
+      } catch (_) {}
+    }
   };
 
   if (hasPermission === null) return <View style={styles.container}><Text>Oczekiwanie...</Text></View>;
@@ -93,7 +99,7 @@ export default function App() {
 
   return (
     <View style={styles.container}>
-      <CameraView style={styles.camera} facing="back" mode="video" ref={cameraRef}>
+      <CameraView style={styles.camera} facing="back" mode="video" videoQuality="480p" mute={true} ref={cameraRef}>
         <View style={styles.buttonContainer}>
           <TouchableOpacity style={[styles.recordButton, isRecording && styles.recordingActive]} onPress={handleRecord}>
             <Text style={styles.text}>{isRecording ? 'Zatrzymaj nadawanie' : 'Nadawaj wideo'}</Text>

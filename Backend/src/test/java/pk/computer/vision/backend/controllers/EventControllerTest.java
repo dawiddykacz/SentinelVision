@@ -129,4 +129,32 @@ public class EventControllerTest {
                 .andExpect(jsonPath("$[1].count").value(1))
                 .andExpect(jsonPath("$[2]").doesNotExist());
     }
+
+    @Test
+    void getAllEvents_ShouldFilterByCameraDateAndType() throws Exception {
+        AnomalyEvent event1 = new AnomalyEvent();
+        event1.setId(1L);
+        event1.setCameraId("cam-north-01");
+        event1.setEventType("FALL_DETECTED");
+        event1.setStatus("NEW");
+        event1.setTimestamp(java.time.LocalDateTime.of(2026, 12, 10, 14, 0));
+
+        AnomalyEvent event2 = new AnomalyEvent();
+        event2.setId(2L);
+        event2.setCameraId("cam-south-02");
+        event2.setEventType("DANGEROUS_ITEM");
+        event2.setStatus("ACCEPTED");
+        event2.setTimestamp(java.time.LocalDateTime.of(2026, 12, 18, 10, 0));
+
+        when(repository.findAll()).thenReturn(Arrays.asList(event1, event2));
+
+        mockMvc.perform(get("/api/events")
+                        .param("cameraId", "south")
+                        .param("from", "2026-12-15")
+                        .param("to", "2026-12-19")
+                        .param("eventType", "DANGEROUS_ITEM"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(2));
+    }
 }

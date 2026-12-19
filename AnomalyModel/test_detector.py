@@ -35,10 +35,12 @@ def test_detect_fall_pose_fallen_horizontally():
     assert detector.detect_fall_pose(kpts) is True
 
 
+@patch('detector.KAFKA_AVAILABLE', True)
 @patch('detector.producer')
 @patch('detector.model_pose')
 @patch('detector.model_obj')
 def test_process_frame_dangerous_item(mock_model_obj, mock_model_pose, mock_producer):
+    detector.last_kafka_alert_time.clear()
     frame = np.zeros((100, 100, 3), dtype=np.uint8)
 
     mock_box = MagicMock()
@@ -76,6 +78,7 @@ def test_process_frame_dangerous_item(mock_model_obj, mock_model_pose, mock_prod
 def test_process_frame_fall_detected(
         mock_model_obj, mock_model_pose, mock_producer
 ):
+    detector.last_kafka_alert_time.clear()
     frame = np.zeros((100, 100, 3), dtype=np.uint8)
 
     mock_model_obj.return_value = []
@@ -121,35 +124,62 @@ def test_process_frame_fall_detected(
     assert mock_producer.send.called
 
 
-@patch('os.remove')
 @patch('cv2.VideoWriter')
 @patch('cv2.VideoCapture')
 @patch('detector.process_frame')
-def test_process_video_file_no_events_deletes_file(mock_process_frame, mock_vid_cap, mock_vid_writer, mock_remove):
+def test_process_video_file_no_events_skips_writer(mock_process_frame, mock_vid_cap, mock_vid_writer):
     mock_cap_instance = MagicMock()
     mock_cap_instance.isOpened.return_value = True
-    mock_cap_instance.read.side_effect = [(True, np.zeros((10, 10, 3))), (False, None)]
+    mock_cap_instance.get.return_value = 30.0
+    mock_cap_instance.read.side_effect = [(True, np.zeros((10, 10, 3), dtype=np.uint8)), (False, None)]
     mock_vid_cap.return_value = mock_cap_instance
 
-    mock_process_frame.return_value = ([], np.zeros((10, 10, 3)))
+    mock_process_frame.return_value = ([], np.zeros((10, 10, 3), dtype=np.uint8))
 
     detector.process_video_file("test.mp4", "session_123")
 
-    mock_remove.assert_called_once_with("test_alert.mp4")
+    mock_vid_writer.assert_not_called()
 
 
-@patch('os.remove')
 @patch('cv2.VideoWriter')
 @patch('cv2.VideoCapture')
 @patch('detector.process_frame')
-def test_process_video_file_with_events_keeps_file(mock_process_frame, mock_vid_cap, mock_vid_writer, mock_remove):
+def test_process_video_file_with_events_writes_alert_video(mock_process_frame, mock_vid_cap, mock_vid_writer):
     mock_cap_instance = MagicMock()
     mock_cap_instance.isOpened.return_value = True
-    mock_cap_instance.read.side_effect = [(True, np.zeros((10, 10, 3))), (False, None)]
+    mock_cap_instance.get.return_value = 30.0
+    mock_cap_instance.read.side_effect = [(True, np.zeros((10, 10, 3), dtype=np.uint8)), (False, None)]
     mock_vid_cap.return_value = mock_cap_instance
 
-    mock_process_frame.return_value = ([{"type": "DANGEROUS_ITEM"}], np.zeros((10, 10, 3)))
+    mock_process_frame.return_value = ([{"type": "DANGEROUS_ITEM"}], np.zeros((10, 10, 3), dtype=np.uint8))
 
     detector.process_video_file("test.mp4", "session_123")
 
-    mock_remove.assert_not_called()
+    mock_vid_writer.assert_called_once()
+    assert mock_vid_writer.call_args[0][0] == "test_alert.mp4"
+
+
+@patch('cv2.VideoWriter')
+@patch('cv2.VideoCapture')
+@patch('detector.process_frame')
+def test_process_video_file_skips_frames_by_target_fps(mock_process_frame, mock_vid_cap, mock_vid_writer):
+    mock_cap_instance = MagicMock()
+    mock_cap_instance.isOpened.return_value = True
+    mock_cap_instance.get.return_value = 30.0  # 30 FPS / 5 TARGET_FPS -> step 6
+    frames = [(True, np.zeros((10, 10, 3), dtype=np.uint8)) for _ in range(18)] + [(False, None)]
+    mock_cap_instance.read.side_effect = frames
+    mock_vid_cap.return_value = mock_cap_instance
+
+    mock_process_frame.return_value = ([], np.zeros((10, 10, 3), dtype=np.uint8))
+
+    detector.process_video_file("test.mp4", "session_123")
+
+    # 18 frames with step 6 -> frames 0, 6, 12 = 3 analyzed frames
+    assert mock_process_frame.call_count == 3
+
+
+def test_is_message_stale():
+    now_ms = 1_700_000_030_000.0
+    assert detector.is_message_stale({"uploaded_at": now_ms - 5_000}, now_ms=now_ms) is False
+    assert detector.is_message_stale({"uploaded_at": now_ms - 25_000}, now_ms=now_ms) is True
+    assert detector.is_message_stale({}, now_ms=now_ms) is False
